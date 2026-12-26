@@ -1,0 +1,5 @@
+[mcp_servers.context-mode]
+command = "node"
+args = ["./.codex/context-mode/server.mjs", "--agent", "codex"]
+cwd = "."
+default_tools_approval_mode = "approve"
