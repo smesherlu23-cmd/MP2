@@ -1,0 +1,62 @@
+<ListBox x:Class="MP.Desktop.ProjectArchiveList"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         Background="Transparent" BorderThickness="0" Padding="0"
+         HorizontalContentAlignment="Stretch" SelectionMode="Single"
+         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+         AutomationProperties.Name="Варианты боёв">
+    <ListBox.ItemContainerStyle>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="11,7"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Shape" Background="Transparent" CornerRadius="10"
+                                BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shape" Property="Background" Value="#343437"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Shape" Property="Background" Value="#394554"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Shape" Property="BorderBrush" Value="#3D7FC4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ListBox.ItemContainerStyle>
+    <ListBox.ItemTemplate>
+        <DataTemplate>
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Number}" FontSize="13"
+                               Foreground="#A8A8AD" Margin="10,1,0,0"/>
+                    <TextBlock Text="{Binding Battle}" ToolTip="{Binding Battle}" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" Foreground="#ECECEE" FontSize="15"/>
+                </DockPanel>
+                <DockPanel Margin="0,4,0,0">
+                    <TextBlock DockPanel.Dock="Right" x:Name="Choice" Text="Пробный"
+                               FontSize="12" Foreground="#A8A8AD" Margin="10,0,0,0"/>
+                    <TextBlock Text="{Binding Duration}" FontSize="13" Foreground="#A8A8AD"/>
+                </DockPanel>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Selected}" Value="True">
+                    <Setter TargetName="Choice" Property="Text" Value="В статистике"/>
+                    <Setter TargetName="Choice" Property="Foreground" Value="#5BD17C"/>
+                    <Setter TargetName="Choice" Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </ListBox.ItemTemplate>
+</ListBox>

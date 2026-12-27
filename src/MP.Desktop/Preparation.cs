@@ -1,3 +1,6 @@
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
+
 namespace MP.Desktop;
 
 internal sealed partial class MainWindow
@@ -9,97 +12,206 @@ internal sealed partial class MainWindow
         ["Отход"] = "retreat", ["Пленение"] = "captured", ["Разрушение"] = "collapse"
     };
 
-    private FrameworkElement Preparation()
+    private bool startReady;
+    private ComboBox PauseChoice()
+    {
+        var c=Choices(pauses.Keys,Array.IndexOf(pauses.Values.ToArray(), data.PauseEvent ?? ""),165);
+        c.SelectionChanged += (_,_) => data.PauseEvent = c.SelectedIndex > 0 ? pauses[(string)c.SelectedItem] : null;
+        return c;
+    }
+
+    private sealed class ReviewPage : DockPanel
+    {
+        internal required Func<bool> Commit { get; init; }
+    }
+
+    private bool CommitReview() => page.Child is not ReviewPage view || view.Commit();
+
+    private FrameworkElement Review()
     {
         var s = data.Draft;
-        bool paused = data.Active != null;
-        var list = new[] { "Выбрать шаблон" }.Concat(data.Templates.Keys.Order()).ToArray();
-        var templates = Choices(list,0,202);
-        templates.SelectionChanged += (_,_) => Guard(() =>
+        // На первом шаге движок проверяет в том числе маршруты начальных приказов.
+        string? warning = null;
+        try { new Battle(s).Step(); }
+        catch (Exception ex) { warning = ex.GetBaseException().Message; }
+
+        var name = Input(s.Id, double.NaN);
+        name.Background = name.BorderBrush = Brushes.Transparent;
+        name.FontSize = 23;
+        name.FontWeight = FontWeights.SemiBold;
+        name.Padding = new Thickness(5,1,5,1);
+        name.ToolTip = "Изменить название. Варианты с одинаковым названием объединяются в статистике.";
+        var minutes = Input((s.LimitSeconds / 60).ToString(), 65);
+        var seconds = Input((s.LimitSeconds % 60).ToString("00"), 45);
+        var weather = Input(s.Rules.Weather.ToString(), double.NaN);
+        var light = Input(s.Rules.Light.ToString(), double.NaN);
+        weather.ToolTip = light.ToolTip = "Поправка к вероятности обнаружения в процентных пунктах. Допустимо от −100 до +100.";
+        var radio = Choices(["У всех","У офицеров"], (int)s.Rules.Radio, double.NaN);
+        var pause = PauseChoice();
+        pause.Width = double.NaN;
+        pause.ToolTip = "При первом таком событии расчёт остановится для решения ведущего.";
+        var start = Btn("Начать бой", () => Run(), true, "\uE768");
+        start.ToolTip = "Рассчитать бой до события или до конца  ·  Ctrl+Enter";
+        var step = Btn("Один шаг", () => Run(true));
+        step.ToolTip = "Остановиться после первой отметки времени";
+        var save = LinkButton("Сохранить", () => CommitReview());
+        var changes = Row();
+        var status = Label("",13,Muted);
+        status.TextWrapping = TextWrapping.Wrap;
+        var hint = s.Orders.Length == 0 ? "Приказы не заданы." :
+            s.Objectives.Length == 0 ? "Задачи не заданы. Итог оценит ведущий." : null;
+
+        changes.Children.Add(LinkButton("Отменить", Reset));
+        changes.Children.Add(save);
+        var layout = new ReviewPage { Commit = Commit };
+        NameScope.SetNameScope(layout, new NameScope());
+        void Register(FrameworkElement field, string id, string label)
         {
-            if (templates.SelectedIndex <= 0) return;
-            if (!Confirm("Загрузить шаблон вместо черновика? Архивные отчёты сохранятся."))
+            layout.RegisterName("Review" + id, field);
+            System.Windows.Automation.AutomationProperties.SetName(field, label);
+        }
+        Register(name, "Title", "Название сценария");
+        Register(minutes, "Minutes", "Минуты");
+        Register(seconds, "Seconds", "Секунды");
+        Register(weather, "Weather", "Поправка за погоду");
+        Register(light, "Light", "Поправка за свет");
+        Register(radio, "Radio", "Рации");
+        Register(pause, "Pause", "Автопауза");
+        var presets = new ContextMenu { Placement = PlacementMode.Bottom };
+        var duration = ReviewLink("Длительность боя  ▾", () => presets.IsOpen = true);
+        duration.HorizontalAlignment = HorizontalAlignment.Left;
+        duration.Padding = new Thickness(0);
+        duration.FontSize = 12;
+        duration.ContextMenu = presets;
+        duration.ToolTip = "Выбрать готовую длительность";
+        presets.PlacementTarget = duration;
+        Register(duration, "Duration", "Выбрать готовую длительность");
+        foreach (int value in new[] { 15, 30, 60, 120 })
+        {
+            var item = new MenuItem { Header = Duration(value * 60) };
+            item.Click += (_,_) =>
             {
-                templates.SelectedIndex = 0;
-                return;
+                minutes.Text = value.ToString();
+                seconds.Text = "00";
+            };
+            presets.Items.Add(item);
+        }
+
+        Scenario? Read(out string? error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(name.Text))
+                error = "Введите название сценария.";
+            else if (!int.TryParse(minutes.Text,out int m) || m < 0 || m > int.MaxValue / 60)
+                error = "Введите целое число минут от 0 до 35 791 394.";
+            else if (!int.TryParse(seconds.Text,out int t) || t is < 0 or > 59)
+                error = "Секунды должны быть целым числом от 0 до 59.";
+            else if (m * 60L + t is 0 or > int.MaxValue)
+                error = "Длительность должна составлять от 1 до 2 147 483 647 секунд.";
+            else if (!int.TryParse(weather.Text,out int w) || w is < -100 or > 100)
+                error = "Поправка за погоду должна быть целым числом от −100 до +100.";
+            else if (!int.TryParse(light.Text,out int l) || l is < -100 or > 100)
+                error = "Поправка за свет должна быть целым числом от −100 до +100.";
+            else
+                return s with
+                {
+                    Id = name.Text == s.Id ? s.Id : name.Text.Trim(), LimitSeconds = m*60+t,
+                    Rules = s.Rules with { Weather = w, Light = l, Radio = (Radio)radio.SelectedIndex }
+                };
+            return null;
+        }
+
+        void Refresh()
+        {
+            var candidate = Read(out var error);
+            startReady = start.IsEnabled = step.IsEnabled = error == null && warning == null;
+            changes.Visibility = candidate == s ? Visibility.Collapsed : Visibility.Visible;
+            save.IsEnabled = error == null;
+            status.Text = error ?? warning ?? (candidate != s ? "Изменения сохранятся при переходе или запуске." : hint ?? "Сценарий проверен");
+            status.Foreground = ColorOf(error != null || warning != null || hint != null && candidate == s ? Clay :
+                candidate != s ? Muted : Teal);
+        }
+
+        bool Commit()
+        {
+            // Другое действие уже могло открыть новый черновик. Старой форме нельзя его перезаписывать.
+            if (!ReferenceEquals(s, data.Draft)) return true;
+            var next = Read(out _);
+            if (next == null) return false;
+            if (next == s) return true;
+            try
+            {
+                new Battle(next).Step();
+                data.Change(next);
+                s = next;
+                warning = null;
+                name.Text = s.Id;
+                UpdateRail();
+                Refresh();
+                return true;
             }
-            var template = data.Templates[(string)templates.SelectedItem];
-            data.Change(template with { Rules = template.Rules with { Dice = s.Rules.Dice, Influence = s.Rules.Influence } });
-            ShowPage("home");
-        });
+            catch (Exception ex)
+            {
+                status.Text = ex.GetBaseException().Message;
+                status.Foreground = ColorOf(Clay);
+                return false;
+            }
+        }
+
+        void Reset()
+        {
+            name.Text = s.Id;
+            minutes.Text = (s.LimitSeconds / 60).ToString();
+            seconds.Text = (s.LimitSeconds % 60).ToString("00");
+            weather.Text = s.Rules.Weather.ToString();
+            light.Text = s.Rules.Light.ToString();
+            radio.SelectedIndex = (int)s.Rules.Radio;
+            Refresh();
+        }
+
+        foreach (var box in new[] { name, minutes, seconds, weather, light })
+        {
+            box.TextChanged += (_,_) => Refresh();
+            box.KeyDown += (_,e) =>
+            {
+                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { Commit(); e.Handled = true; }
+                if (e.Key == Key.Escape) { Reset(); e.Handled = true; }
+            };
+        }
+        radio.SelectionChanged += (_,_) => Refresh();
+        Refresh();
+
+        var title = Split(name, Row(Btn("Сохранить копию",SaveCopy,false,"\uE74E"),Space(8),step,Space(8),start)).Gap(0,0,4,10);
+        DockPanel.SetDock(title,Dock.Top);
+        layout.Children.Add(title);
+        var line = Split(status,changes).Gap(0,6,6,0);
+        DockPanel.SetDock(line,Dock.Bottom);
+        layout.Children.Add(line);
+
+        var fields = new Grid();
+        void AddField(double weight, FrameworkElement part)
+        {
+            if (fields.Children.Count > 0) part.Margin = new Thickness(14,0,0,0);
+            Grid.SetColumn(part,fields.ColumnDefinitions.Count);
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight,GridUnitType.Star) });
+            fields.Children.Add(part);
+        }
+        AddField(1.48,Stack(duration,Space(0,6),Row(minutes,Label("мин",13,Muted).Gap(5,0,8),seconds,Label("с",13,Muted).Gap(5))));
+        AddField(1,Field("Погода, п. п.",weather));
+        AddField(1,Field("Свет, п. п.",light));
+        AddField(1.28,Field("Рации",radio));
+        AddField(1.58,Field("Автопауза",pause));
+        var rules = $"Правила   ·   D{s.Rules.Dice}  ±{s.Rules.Influence}%";
+        var settings = PanelOf(Stack(
+            Split(Split(Label("Обстановка",15,Ink,true), Label(SizeText(s),13,Muted).Gap(0,0,14)),
+                Row(ReviewLink("Параметры",() => ShowPage("scenario")),Space(12),ReviewLink(rules,() => ShowPage("rules")))),
+            fields.Gap(0,7)),14);
         var sides = s.Groups.Select(g => g.Side).Distinct().Order().ToArray();
-        var models = s.Rules.Models.ToDictionary(m => m.Id);
-        var name = Input(s.Id,205);
-        var seconds = Input(s.LimitSeconds.ToString(),100);
-        var seed = Input(s.Seed.ToString(),96);
-        var hold = Choices(pauses.Keys,Array.IndexOf(pauses.Values.ToArray(), data.PauseEvent ?? ""),157);
-        hold.SelectionChanged += (_,_) => data.PauseEvent = hold.SelectedIndex > 0 ? pauses[(string)hold.SelectedItem] : null;
-        void Commit()
-        {
-            if (paused) return;
-            if (!int.TryParse(seconds.Text,out int time) || time < 1 || !int.TryParse(seed.Text, out int number) ||
-                string.IsNullOrWhiteSpace(name.Text))
-                throw new ArgumentException("Нужны название, время в секундах и целое начальное число.");
-            if (data.Draft.Id != name.Text.Trim() || time != data.Draft.LimitSeconds || number != data.Draft.Seed)
-                data.Change(data.Draft with { Id = name.Text.Trim(), LimitSeconds = time, Seed = number });
-        }
-        commitHome = Commit;
-        var fresh = Btn("\uE72C",()=>seed.Text = Random.Shared.Next(1,10000000).ToString());
-        fresh.FontFamily = new FontFamily("Segoe MDL2 Assets");
-        fresh.ToolTip = "Новое начальное число для другого исхода";
-        fresh.Padding = new Thickness(10,9,10,9);
-        fresh.VerticalAlignment = VerticalAlignment.Bottom;
-        var start = Row(Btn("Шаг",()=>{Commit(); Run(true);},false,"\uE893"),Space(8),
-            Btn(paused ? "Продолжить" : "Рассчитать бой",()=>{Commit(); Run();},true,"\uE768"));
-        var hero = Split(Stack(Label(s.Id,28,Ink,true), Label(paused ? $"Пауза  /  {Time(data.Active!.TimeMs)}" :
-            "Подготовка сценария",13,Muted).Gap(0,3)),start);
-        var actions = Row(Field("Название боя",name),Space(14),Field("Лимит, с",seconds),
-            Space(14),Field("Генератор",seed),Space(5),fresh.Gap(0,20),Space(14),Field("Пауза по событию",hold));
-        var apply = Btn("Сохранить",()=>{Commit(); ShowPage("home"); notice.Text = "Черновик сохранён";});
-        foreach (var e in new FrameworkElement[] { apply, name, seconds, seed, fresh, templates }) e.IsEnabled = !paused;
-        var configuration = PanelOf(Split(actions,apply.Gap(0,20)),16);
-
-        Border Team(string side, string accent, string wash)
-        {
-            var groups = s.Groups.Where(x => x.Side == side).ToArray();
-            var parts = groups.SelectMany(x => x.Units).ToArray();
-            int vehicles = parts.Where(b => models[b.Model].Kind == Kind.Vehicle).Sum(b => b.Count);
-            int people = parts.Sum(b => b.Count * (models[b.Model].Kind == Kind.Vehicle ? models[b.Model].CrewCount : 1));
-            var order = s.Orders.FirstOrDefault(o => o.Target == side && o.AtSeconds == 0);
-            var position = string.Join("   ·   ",groups.Select(x => x.Point).Distinct());
-            var orders = Btn("Изменить",()=>{ Commit(); ShowPage("orders"); });
-            orders.Padding = new Thickness(11,5,11,5);
-            var text = Label(order?.Text ?? (order == null ? "Общий приказ не задан" : MissionText(order.Mission)),15,Ink,true);
-            text.ToolTip = order?.Text;
-            var header = Split(Row(PanelOf(Icon("\uE7C1",accent,19),9,wash,8,wash),Space(10),
-                Stack(Label(side,18,Ink,true),Label(groups.First().Player ?? "Сторона боя",12,Muted))),
-                Label($"{groups.Length} групп",13, Muted));
-            var metrics = Row(Icon("\uE716",accent,17),Space(7),Label(people.ToString("N0"),21,Ink,true),Space(6),
-                Label("чел.",13,Muted), Space(22), Icon("\uE804",accent,17),Space(7),
-                Label(vehicles.ToString(),21,Ink,true),Space(6),Label("машин",13,Muted));
-            var goal = string.Join("  ·  ",s.Objectives.Where(g => g.Side == side).Select(g => g.Id));
-            var objective = Label(goal.Length > 0 ? goal : "Без формальной задачи",13,Muted);
-            objective.ToolTip = goal;
-            return PanelOf(Stack(header,metrics.Gap(0,14),Label(position,13,Muted).Gap(0,7),
-                new Border { Background = ColorOf(Line), Height = 1 }.Gap(0,15,0,12),
-                Split(Stack(Label("ОБЩИЙ ПРИКАЗ",11,accent,true),text.Gap(0,4)),orders),objective.Gap(0,5)));
-        }
-
-        var points = s.Points.Select(p => new
-        {
-            Точка = p.Id, Местность = p.Terrain, Длина = $"{p.Length} м", Групп = s.Groups.Count(g => g.Point == p.Id),
-            Переходы = string.Join(", ",s.Links.Where(l => l.From == p.Id || !l.OneWay && l.To == p.Id)
-                .Select(l => l.From == p.Id ? l.To : l.From)), Застройка = p.District ?? "—"
-        }).ToArray();
-        var sideCards = Pair(Team(sides[0],Blue,"#EAF1FF").Gap(0,0,8), Team(sides[1],Clay,"#FFF1E9").Gap(8));
-        return Stack(hero,Space(0,16),configuration,Space(0,19),
-            Split(Row(Label("Стороны",18,Ink,true),Space(16),Label($"D{s.Rules.Dice}   ±{s.Rules.Influence}%   /   Связь  ·  " +
-                (s.Rules.Radio == Radio.Everyone ? "у всех" : "у офицеров"),13,Muted)),templates),
-            Space(0,11),sideCards,Space(0,18),
-            Split(Row(Label("Позиции",18,Ink,true),Space(12),Label(points.Length.ToString(),14,Muted)),
-                Row(Btn("Условия и поддержка",()=>{Commit();ShowPage("support");}),
-                    Space(8),Btn("Редактор поля",()=>{Commit();ShowPage("field");}))),
-            Space(0,10),Table(points,Math.Min(420,points.Length*36+42)),Space(0,12));
+        var body = Stack(settings,Space(0,12),ReviewField(s),Space(0,12),
+            Pair(ReviewTeam(s,sides[0],"#70A9F2").Gap(0,0,6), ReviewTeam(s,sides[1],"#EC807A").Gap(6)),
+            Space(0,12),ReviewPlan(s),Space(0,12),ReviewRatio(s,sides));
+        layout.Children.Add(Scroll(body.Gap(0,0,6,4)));
+        return layout;
     }
 
     private static string MissionText(Mission m) => m switch
@@ -142,6 +254,6 @@ internal sealed partial class MainWindow
     {
         Title = title, Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
-        Background = ColorOf(Paper), FontFamily = FontFamily, FontSize = 14
+        Background = ColorOf(Paper), Foreground = ColorOf(Ink), FontFamily = FontFamily, FontSize = 14
     };
 }

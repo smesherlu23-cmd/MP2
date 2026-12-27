@@ -14,6 +14,28 @@ public sealed class WorkspaceTests : IDisposable
     }
 
     [Fact]
+    public void CatalogueSwitchesWithoutLosingEditsAndRestoresWithBackup()
+    {
+        var workspace = new Workspace(root.FullName);
+        var first = Duel() with { Id = "Деревня / утро", LimitSeconds = 61 };
+        var second = Duel() with { Id = "Новый бой" };
+        workspace.SaveDraft(first);
+        workspace.SaveDraft(second, switchScenario: true);
+        Assert.Equal(first.Id, Assert.Single(workspace.OtherScenarios()));
+        Assert.Throws<ArgumentException>(() => workspace.SaveDraft(second with { Id = first.Id }));
+        Assert.Equal(second.Id, workspace.Draft!.Id);
+        string zip = Path.Combine(root.FullName, "scenarios.zip");
+        workspace.Backup(zip);
+        workspace.SaveDraft(workspace.ReadScenario(first.Id), switchScenario: true);
+        Assert.Equal(61, workspace.Draft!.LimitSeconds);
+        Assert.Equal(second.Id, Assert.Single(workspace.OtherScenarios()));
+        workspace.SaveDraft(first with { LimitSeconds = 77 });
+        workspace.Restore(zip);
+        Assert.Equal(second.Id, workspace.Draft!.Id);
+        Assert.Equal(61, workspace.ReadScenario(first.Id).LimitSeconds);
+    }
+
+    [Fact]
     public void TransferIsIdempotentAndReplacementChangesSpendByDifference()
     {
         var workspace = new Workspace(root.FullName);

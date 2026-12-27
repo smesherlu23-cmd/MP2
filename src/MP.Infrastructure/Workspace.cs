@@ -52,10 +52,46 @@ public sealed partial class Workspace
         }
     }
 
-    public void SaveDraft(Scenario scenario)
+    // Активный сценарий остаётся под прежним ключом. Другие сценарии читаются
+    // по одному, чтобы для вывода списка не загружать все фотографии в память.
+    private const string Prefix = "scenario:";
+    private static string[] Names(Archive db) => db.Database.SqlQuery<string>(
+        $"SELECT Name AS Value FROM WorkspaceDocuments WHERE substr(Name,1,{Prefix.Length}) = {Prefix} ORDER BY Name")
+        .ToArray().Select(x => x[Prefix.Length..]).ToArray();
+
+    public string[] OtherScenarios()
     {
         using var db = OpenArchive();
+        return Names(db);
+    }
+
+    public Scenario ReadScenario(string id)
+    {
+        using var db = OpenArchive();
+        return Read<Scenario>(db, Prefix + id) ?? throw new ArgumentException($"Сценарий «{id}» не найден.");
+    }
+
+    public long[] AppliedRuns()
+    {
+        using var db = OpenArchive();
+        return Ledger(db);
+    }
+
+    public void SaveDraft(Scenario scenario, bool switchScenario = false)
+    {
+        using var db = OpenArchive();
+        using var tx = db.Database.BeginTransaction();
+        string key = Prefix + scenario.Id;
+        if (switchScenario)
+        {
+            var old = Read<Scenario>(db, "draft");
+            if (old != null && old.Id != scenario.Id) Save(db, Prefix + old.Id, old);
+            db.Database.ExecuteSql($"DELETE FROM WorkspaceDocuments WHERE Name = {key}");
+        }
+        else if (db.Database.SqlQuery<string>($"SELECT Name AS Value FROM WorkspaceDocuments WHERE Name = {key}").Any())
+            throw new ArgumentException("Сценарий с таким названием уже есть в каталоге. Введите другое название.");
         Save(db, "draft", scenario);
+        tx.Commit();
     }
 
     // В ledger ровно один снимок на бой. При замене остаётся тот же порядковый номер.

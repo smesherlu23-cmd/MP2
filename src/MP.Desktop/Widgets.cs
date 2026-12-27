@@ -5,8 +5,10 @@ namespace MP.Desktop;
 
 internal static class Widgets
 {
-    public const string Ink = "#18283B", Muted = "#61738C", Blue = "#285AD6", Navy = "#13233A",
-        Line = "#DEE6F0", Paper = "#F3F6FA", Teal = "#087967", Clay = "#B8552E";
+    public const string Ink = "#ECECEE", Muted = "#A8A8AD", Blue = "#85C4FF",
+        Line = "#404043", Paper = "#1E1E1F", Teal = "#5BD17C", Clay = "#FFA524",
+        Surface = "#2A2A2C", Surface2 = "#313133", Accent = "#E0A94B", AccentInk = "#1C1406",
+        Selected = "#394554", Steel = "#8FB8D8";
 
     public static SolidColorBrush ColorOf(string value)
     {
@@ -49,8 +51,8 @@ internal static class Widgets
         return element;
     }
 
-    public static Border PanelOf(UIElement child, double padding = 18, string color = "White",
-        double radius = 11, string border = Line) => new()
+    public static Border PanelOf(UIElement child, double padding = 18, string color = Surface,
+        double radius = 10, string border = Line) => new()
     {
         Background = ColorOf(color), BorderBrush = ColorOf(border), BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(radius), Padding = new Thickness(padding), Child = child
@@ -75,16 +77,56 @@ internal static class Widgets
 
     public static Button Btn(string title, Action run, bool primary = false, string? glyph = null)
     {
-        var color = primary ? "White" : Ink;
-        var b = new Button { Content = glyph == null ? title : Row(Icon(glyph, color, 14), Space(9), Label(title, 13, color, true)) };
+        var color = primary ? AccentInk : Ink;
+        var b = new Button { VerticalAlignment=VerticalAlignment.Center, Content = glyph == null ? title : Row(Icon(glyph, color, 14), Space(9), Label(title, 13, color, true)) };
+        System.Windows.Automation.AutomationProperties.SetName(b,title);
         if (primary)
         {
-            b.Background = b.BorderBrush = ColorOf(Blue);
-            b.Foreground = Brushes.White;
+            b.Background = b.BorderBrush = ColorOf(Accent);
+            b.Foreground = ColorOf(AccentInk);
         }
         b.Click += (_, _) => Guard(run);
         return b;
     }
+
+    // Сегменты одинаковой высоты. Фокус остаётся на выбранной вкладке при смене данных.
+    public static FrameworkElement Segments(string[] items, int selected, Action<int> change)
+    {
+        var row = Row();
+        var buttons = new List<Button>();
+        void Mark(int index)
+        {
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                var b = buttons[i];
+                bool chosen = i == index;
+                b.Background = chosen ? ColorOf("#5C5C60") : Brushes.Transparent;
+                b.Foreground = ColorOf(chosen ? Ink : Muted);
+                b.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
+                b.Effect = chosen ? Shadow() : null;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(b,chosen ? "Выбрано" : "");
+            }
+        }
+        foreach (var (title, i) in items.Select((text,n)=>(text,n)))
+        {
+            var b = Btn(title, () => { Mark(i); change(i); });
+            b.Padding = new Thickness(12,5,12,5);
+            b.MinHeight = 28;
+            b.BorderThickness = new Thickness(0);
+            buttons.Add(b);
+            row.Children.Add(b);
+        }
+        Mark(selected);
+        var control = PanelOf(row,3,"#343437",10,"#343437");
+        control.BorderThickness = new Thickness(0);
+        control.HorizontalAlignment = HorizontalAlignment.Left;
+        return control;
+    }
+
+    public static System.Windows.Media.Effects.DropShadowEffect Shadow() => new()
+    {
+        ShadowDepth=1, Direction=270, Opacity=.12, BlurRadius=5, Color=Colors.Black
+    };
 
     public static void Guard(Action run)
     {
@@ -97,7 +139,7 @@ internal static class Widgets
 
     public static ComboBox Choices(IEnumerable<string> items, int selected = 0, double width = 195)
     {
-        var c = new ComboBox { Width = width, Height = 34, VerticalContentAlignment = VerticalAlignment.Center,
+        var c = new ComboBox { Width = width, Height = 30, VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(9,4,9,4), ItemsSource = items.ToArray(), FontSize = 13 };
         c.SelectedIndex = selected;
         return c;
@@ -105,7 +147,7 @@ internal static class Widgets
 
     public static TextBox Input(string value, double width = 135) => new()
     {
-        Text = value, MinHeight = 34, BorderBrush = ColorOf("#CBD7E6"), Width = width,
+        Text = value, MinHeight = 30, Width = width,
         Padding = new Thickness(9,5,9,5), VerticalContentAlignment = VerticalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center
     };

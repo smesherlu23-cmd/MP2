@@ -1,147 +1,249 @@
 using Microsoft.Win32;
+using System.Windows.Input;
 
 namespace MP.Desktop;
 
 internal sealed partial class MainWindow : Window
 {
+    private static readonly Dictionary<string,string> sections = new()
+    {
+        ["home"]="Главное", ["scenarios"]="Сценарии", ["archive"]="Бои", ["forces"]="Силы",
+        ["units"]="Шаблоны", ["rulesets"]="Наборы правил", ["help"]="Справка", ["project"]="Проект",
+        ["review"]="Сценарий", ["journal"]="Журнал", ["report"]="Бой", ["roster"]="Состав проекта"
+    };
+    private static readonly Dictionary<string,string> forms = new()
+    {
+        ["scenario"]="Параметры", ["field"]="Участки боя", ["links"]="Связи", ["districts"]="Застройка",
+        ["groups"]="Силы", ["models"]="Шаблоны", ["gear"]="Оснащение", ["personal"]="Личные карточки",
+        ["transfer"]="Переводы", ["orders"]="Приказы", ["goals"]="Задачи", ["decisions"]="Решения ГМа",
+        ["support"]="Артиллерия", ["air"]="Авиация", ["profiles"]="Профили поддержки",
+        ["work"]="Работы", ["supply"]="Склады", ["rules"]="Правила"
+    };
     private readonly Session data;
-    private readonly Grid root = new() { Background = ColorOf(Paper) };
-    private readonly DockPanel body = new();
-    private readonly StackPanel menu = new();
-    private readonly TextBlock notice = Label("Локальный проект", 12, Muted);
+    private readonly Grid root = new() { Background=ColorOf(Paper) };
+    private readonly TextBlock notice = Label("",13,Muted);
     private readonly Border page = new();
-    private readonly Dictionary<string, Button> nav = [];
     private readonly string folder;
-    private string current = "home";
-    private Action? commitHome;
+    private string current = "";
     private CancellationTokenSource? activeRun;
     private readonly Button interrupt;
-    private readonly DockPanel top = new();
-    private readonly TextBlock caption = Label("", 14, Ink, true);
+    private Editor? editor;
+    private readonly Border editorHost = new();
+    private TextBlock saveState = Label("",13,Muted);
 
     internal MainWindow(string folder)
     {
         this.folder = folder;
         data = new Session(folder);
-        Title = "MP   /   Рабочее место ГМа";
+        Title = "Echelon Commander  ·  MP";
         Width = Math.Min(1340,SystemParameters.WorkArea.Width-18);
         Height = Math.Min(870,SystemParameters.WorkArea.Height-20);
-        MinWidth = Math.Min(1080, Width); MinHeight = Math.Min(690, Height);
+        MinWidth = Math.Min(1000,Width);
+        MinHeight = Math.Min(605,Height);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new FontFamily("Segoe UI");
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         FontSize = 14;
         Foreground = ColorOf(Ink);
+        Background = ColorOf(Paper);
         UseLayoutRounding = true;
         Content = root;
-        root.ColumnDefinitions.Add(new() { Width = new GridLength(204) });
-        root.ColumnDefinitions.Add(new());
-        var rail = new DockPanel { Background = ColorOf(Navy) };
-        root.Children.Add(rail);
-        var logo = Row(PanelOf(Icon("\uE81E","White",22),9,Blue,9,Blue),Space(11),
-            Stack(Label("MP",22,"White",true),Label("Мастер игры",12,"#A7BBD4"))).Gap(20,25,0,32);
-        var bottom = Stack(Label("MP  /  "+Battle.Version,12,"#ADC0D8",true),
-            Label("Автономный режим",12,"#94A8C2").Gap(0,4)).Gap(23,0,0,22);
-        DockPanel.SetDock(logo,Dock.Top); DockPanel.SetDock(bottom,Dock.Bottom);
-        rail.Children.Add(logo); rail.Children.Add(bottom);
-        rail.Children.Add(new ScrollViewer { Content = menu, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        Section("ПОДГОТОВКА");
-        Nav("home","Обзор боя","\uE80F");
-        Nav("groups","Состав сил","\uE716");
-        Nav("models","Оснащение","\uE7B8");
-        Nav("field","Поле боя","\uE707");
-        Nav("orders","Приказы","\uE8FD");
-        Nav("support","Поддержка","\uE90F");
-        Nav("rules","Правила","\uE713");
-        Section("РЕЗУЛЬТАТЫ");
-        Nav("report","Сводка","\uE9D2");
-        Nav("journal","Журнал","\uE8A5");
-        Nav("archive","Архив","\uE81C");
-        Nav("project","Проект","\uE74E");
-
-        Grid.SetColumn(body,1);
-        root.Children.Add(body);
-        var header = PanelOf(top,0,"White",0);
-        top.Margin = new Thickness(26,12,26,12);
-        var tools = Row(Btn("Открыть",Open,false,"\uE8E5"), Space(8), Btn("Сохранить как",SaveCopy,false,"\uE74E"));
-        DockPanel.SetDock(tools,Dock.Right);
-        top.Children.Add(tools);
-        top.Children.Add(Row(Label("Рабочее место",13,Muted),Space(12),Icon("\uE76C",Muted,11),Space(12),caption));
-        DockPanel.SetDock(header,Dock.Top);
-        body.Children.Add(header);
         interrupt = Btn("Приостановить",() => activeRun?.Cancel());
         interrupt.Visibility = Visibility.Collapsed;
-        var footer = Split(notice,interrupt).Gap(26,9,26,12);
-        DockPanel.SetDock(footer,Dock.Bottom);
-        body.Children.Add(footer);
-        page.Margin = new Thickness(26,19,26,0);
-        body.Children.Add(page);
+        BuildChrome();
+        PreviewKeyDown += Shortcuts;
+        PreviewMouseDown += (_,e) =>
+        {
+            if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2)) return;
+            e.Handled=true;
+            Guard(()=>Travel(e.ChangedButton==MouseButton.XButton2));
+        };
+        AllowDrop = true;
+        PreviewDragOver += (_,e) =>
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Effects=CanImport(e) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled=true;
+        };
+        PreviewDrop += (_,e) =>
+        {
+            if (!CanImport(e)) return;
+            e.Handled=true;
+            Guard(()=>OpenFile(((string[])e.Data.GetData(DataFormats.FileDrop))[0]));
+        };
         Closing += (_,e) =>
         {
             if (activeRun != null) { e.Cancel = true; activeRun.Cancel(); return; }
             if (data.Active != null && !Confirm("Закрыть программу и потерять незавершённый расчёт? Черновик останется."))
-                e.Cancel = true;
-            if (current == "home" && !e.Cancel)
-            {
-                try { commitHome?.Invoke(); }
-                catch (ArgumentException) { e.Cancel = !Confirm("Поля черновика заполнены неверно. Закрыть без сохранения правок?"); }
-            }
+            { e.Cancel=true; return; }
+            if (!CommitCurrent())
+                e.Cancel = !Confirm("В сценарии есть ошибки. Закрыть программу и потерять несохранённые изменения?");
         };
         ShowPage("home");
     }
 
-    private void Section(string title) => menu.Children.Add(Label(title,11,"#90A7C6",true).Gap(23,14,0,9));
+    private bool CanImport(DragEventArgs e) => activeRun == null && data.Active == null &&
+        e.Data.GetData(DataFormats.FileDrop) is string[] { Length:1 } files &&
+        string.Equals(Path.GetExtension(files[0]),".json",StringComparison.OrdinalIgnoreCase);
 
-    private void Nav(string id,string name,string glyph)
+    private bool CommitCurrent() => (current!="review" || CommitReview()) && SaveEditor(false);
+
+    private void ReleaseEditor()
     {
-        var button = Btn(name,() =>
-        {
-            if (current == "home") commitHome?.Invoke();
-            ShowPage(id);
-        });
-        button.Content = Row(Icon(glyph,"#B9D2F5"),Space(13),Label(name,14,"#E7EFFA",true));
-        button.Tag = name;
-        button.HorizontalContentAlignment = HorizontalAlignment.Left;
-        button.BorderThickness = new Thickness(0);
-        button.Padding = new Thickness(12,10,6,10);
-        menu.Children.Add(button.Gap(10,1,10,1));
-        nav.Add(id,button);
+        editorHost.Child=null;
+        editor=null;
     }
 
-    private void ShowPage(string id)
+    private void ShowPage(string id,string? side=null,int? index=null,bool add=false)
     {
-        if (id is "models" or "field" or "orders" or "support" or "rules" or "groups")
+        if (data.Active != null && id is not ("report" or "journal")) id="report";
+        bool editing=forms.ContainsKey(id);
+        notice.Text="";
+        if (current=="review" && !CommitReview()) return;
+        if (editor != null)
         {
-            if (data.Active != null)
-            {
-                if (id != "orders") throw new InvalidOperationException("Сначала завершите бой. Во время паузы можно менять будущие приказы.");
-                ChangeOrder();
-                return;
-            }
-            var editor = new Editor(data.Draft, id) { Owner = this };
-            if (editor.ShowDialog() == true)
-            {
-                data.Change(editor.Result);
-                ShowPage("home");
-                notice.Text = "Черновик сохранён на этом компьютере";
-            }
-            return;
+            var previousResult = data.RunId;
+            if (!SaveEditor(editing)) return;
+            if (id is "report" or "journal" && data.RunId==null && previousResult is long previous)
+                data.Variant(previous);
+            if (!editing) ReleaseEditor();
         }
-        current = id;
-        caption.Text = nav[id].Tag.ToString();
-        foreach (var (key,b) in nav) b.Background = key == id ? ColorOf("#294877") : Brushes.Transparent;
-        notice.Text = data.Active != null ? "Расчёт приостановлен. Можно проверить журнал и изменить будущий приказ." :
-            data.RunId != null ? $"Вариант №{data.RunId}   ·   {data.Result!.Report.Battle}" : "Рабочий черновик   ·   " + data.Draft.Id;
+        if (editing)
+        {
+            if (editor == null)
+            {
+                editor=new Editor(data.Draft,id);
+                editor.RecordSelected+=()=>
+                {
+                    if (editor==null || current!=editor.SectionKey) return;
+                    Remember();
+                    UpdateRail();
+                };
+                editor.SectionNavigated+=section=>
+                {
+                    current=section;
+                    SaveEditor(true);
+                    Remember();
+                    UpdateRail();
+                };
+            }
+            else if (!editor.NavigateTo(id)) return;
+            if (index is int row) editor.SelectRecord(row);
+            else if (side!=null) editor.FocusSide(side);
+            if (add) editor.AddRecord(side:side);
+        }
+        current=id;
+        Remember();
+        UpdateRail();
+        if (editing && editorHost.Child==editor) return;
         page.Child = id switch
         {
-            "home" => Scroll(Preparation()),
+            "home" => Scroll(HomePage()),
+            "scenarios" or "forces" or "units" or "rulesets" => Catalogue(id),
+            "review" => Review(),
             "archive" => ArchivePage(),
-            "project" => Scroll(ProjectPage()),
-            _ when data.Last == null => Scroll(Stack(Label("Здесь появятся результаты боя",24,Ink,true),
-                Label("Откройте сценарий и запустите расчёт или выберите сохранённый вариант в архиве.").Gap(0,10),
-                Row(Btn("Обзор боя",()=>ShowPage("home"),true),Space(8),Btn("Архив",()=>ShowPage("archive"))).Gap(0,18))),
-            "journal" => Journal(data.Last!),
-            _ => Report(data.Last!)
+            "project" or "roster" => Scroll(ProjectPage(id=="roster")),
+            "help" => Scroll(HelpPage()),
+            "journal" when data.Last is {} journal => Journal(journal),
+            "report" when data.Last is {} report => Report(report),
+            _ when editing => EditStage(),
+            _ => ProjectEmpty("\uE81C","Нет выбранного боя","Начните бой из сценария или откройте результат из каталога.","К боям",()=>ShowPage("archive"))
         };
+    }
+
+    private bool SaveEditor(bool allowIncomplete)
+    {
+        if (editor == null) return true;
+        if (!editor.TryRead(out var draft)) return false;
+        try
+        {
+            if (Files.Write(draft) != Files.Write(data.Draft))
+            {
+                new Battle(draft).Step();
+                data.Change(draft);
+                UpdateRail();
+            }
+            saveState.Text="Сохранено";
+            saveState.Foreground=ColorOf(Muted);
+            notice.Text="";
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException)
+        {
+            saveState.Text="Есть несохранённые изменения";
+            saveState.Foreground=ColorOf(Clay);
+            notice.Text="Проверьте данные. "+ex.GetBaseException().Message;
+            if (!allowIncomplete) MessageBox.Show(this,notice.Text+"\nМожно перейти к другому разделу редактора и исправить связанные поля.",
+                "MP · Черновик не сохранён",MessageBoxButton.OK,MessageBoxImage.Warning);
+            return allowIncomplete;
+        }
+    }
+
+    private FrameworkElement EditStage()
+    {
+        var pane = new DockPanel();
+        saveState = Label("Изменения сохраняются при переходе",12,Muted);
+        var discard=LinkButton("Отменить правки",()=>
+        {
+            if (!Confirm("Отменить изменения с последнего сохранения этого сценария?")) return;
+            ReleaseEditor();
+            ShowPage(current);
+        });
+        var foot=Split(Row(discard,Space(10),saveState),
+            Row(Btn("Сохранить",()=>SaveEditor(false)),Space(7),Btn("К сценарию",()=>ShowPage("review"),true))).Gap(0,10);
+        DockPanel.SetDock(foot,Dock.Bottom);
+        pane.Children.Add(foot);
+        if (editorHost.Parent is Panel old) old.Children.Remove(editorHost);
+        editorHost.Child=editor;
+        pane.Children.Add(editorHost);
+        return pane;
+    }
+
+    private void Shortcuts(object sender,KeyEventArgs e)
+    {
+        if (activeRun != null) return;
+        var key=e.Key==Key.System ? e.SystemKey : e.Key;
+        var mods=Keyboard.Modifiers;
+        if (mods==ModifierKeys.Alt && key is Key.Left or Key.Right)
+        {
+            e.Handled=true;
+            Guard(()=>Travel(key==Key.Right));
+            return;
+        }
+        if (current=="report" && key==Key.I && mods==(ModifierKeys.Control|ModifierKeys.Alt))
+        { e.Handled=true; toggleBattleJournal?.Invoke(); return; }
+        if (mods!=ModifierKeys.Control) return;
+        Action? action=key switch
+        {
+            Key.B=>ToggleRail,
+            Key.K=>SearchAll,
+            Key.S when editor!=null || current=="review" => ()=>
+            {
+                if (!CommitCurrent()) return;
+                if (data.Store.Draft==null) data.Store.SaveDraft(data.Draft);
+                notice.Text="Сценарий сохранён в проекте";
+                UpdateRail();
+            },
+            Key.S=>SaveCopy,
+            Key.O when data.Active==null=>Open,
+            Key.N when data.Active==null=>()=>NewBattle(),
+            Key.Enter when current=="review" && startReady=>()=>Run(),
+            Key.Z or Key.Y when Keyboard.FocusedElement is not TextBox && !IsBattle =>()=>Undo(key==Key.Y),
+            Key.Add or Key.OemPlus=>()=>Zoom(.1),
+            Key.Subtract or Key.OemMinus=>()=>Zoom(-.1),
+            Key.D0 or Key.NumPad0=>()=>Zoom(0),
+            _=>null
+        };
+        if (action!=null) { e.Handled=true; Guard(action); }
+    }
+
+    private void Undo(bool forward)
+    {
+        if (data.Active!=null || activeRun!=null || IsBattle || !CommitCurrent()) return;
+        if (!(forward ? data.CanRedo : data.CanUndo)) return;
+        ReleaseEditor();
+        data.Undo(forward);
+        ShowPage(current);
+        notice.Text=forward?"Правка повторена":"Последняя сохранённая правка отменена";
     }
 
     private static ScrollViewer Scroll(UIElement content) => new()
@@ -152,39 +254,61 @@ internal sealed partial class MainWindow : Window
 
     private bool CanReplace() => data.Active == null || Confirm("Заменить приостановленный расчёт? Его текущее состояние будет потеряно.");
 
+    private void OpenVariant(long id)
+    {
+        if (!CanReplace() || !CommitCurrent()) return;
+        ReleaseEditor();
+        data.Variant(id);
+        ResetReportFilters();
+        ShowPage("report");
+    }
+
     private void Open()
     {
         var dlg = new OpenFileDialog { Filter = "Сценарии MP|*.json" };
-        if (dlg.ShowDialog(this) != true || !CanReplace()) return;
-        data.Change(Files.Load(dlg.FileName));
-        ShowPage("home");
+        if (dlg.ShowDialog(this) != true) return;
+        OpenFile(dlg.FileName);
+    }
+
+    private void OpenFile(string fileName)
+    {
+        if (ReplaceDraft(Files.Load(fileName))) ShowPage("review");
     }
 
     private void SaveCopy()
     {
-        if (current == "home") commitHome?.Invoke();
+        if (!CommitCurrent()) return;
         var dlg = new SaveFileDialog { Filter = "Сценарий MP|*.json", FileName = "scenario.json" };
         if (dlg.ShowDialog(this) != true) return;
         File.WriteAllText(dlg.FileName, Files.Write(current is "report" or "journal" ? data.Source : data.Draft));
         notice.Text = "Сценарий сохранён в " + dlg.FileName;
     }
 
-    private async void Run(bool step = false, bool stop = false)
+    private async void Run(bool step = false, bool stop = false, int steps = 1)
     {
-        if (activeRun != null) return;
+        if (activeRun != null || !CommitCurrent()) return;
         activeRun = new CancellationTokenSource();
         var token = activeRun.Token;
         interrupt.Visibility = Visibility.Visible;
-        menu.IsEnabled = top.IsEnabled = page.IsEnabled = false;
+        rail.IsEnabled = toolsBar.IsEnabled = page.IsEnabled = false;
         notice.Text = "Идёт расчёт…";
         try
         {
-            await Task.Run(() => data.Resume(step, stop, token));
-            reportTab = 0;
+            await Task.Run(() =>
+            {
+                for (int i=0; i<steps; i++)
+                {
+                    data.Resume(step || steps>1, stop, token);
+                    if (token.IsCancellationRequested || data.Active==null) break;
+                }
+            });
+            ResetReportFilters();
             ShowPage("report");
         }
         catch (Exception ex)
         {
+            data.ClearFailedRun();
+            ShowPage("review");
             notice.Text = "Проверьте условия сценария";
             MessageBox.Show(this,ex.GetBaseException().Message, "MP · Расчёт прерван");
         }
@@ -193,54 +317,8 @@ internal sealed partial class MainWindow : Window
             activeRun.Dispose();
             activeRun = null;
             interrupt.Visibility = Visibility.Collapsed;
-            menu.IsEnabled = top.IsEnabled = page.IsEnabled = true;
+            rail.IsEnabled = toolsBar.IsEnabled = page.IsEnabled = true;
         }
     }
 
-    internal void SmokeTest(string directory)
-    {
-        App.Render(root,Path.Combine(directory,"home.png"));
-        data.Resume(true,false,default);
-        if (data.Active == null) throw new InvalidOperationException("Нет паузы");
-        data.Resume(false,false,default);
-        Files.Replay(data.Result!);
-        foreach (var name in new[] {"report","journal","archive","project"})
-        {
-            ShowPage(name);
-            App.Render(root,Path.Combine(directory,name+".png"));
-        }
-        for (reportTab = 1; reportTab <= 8; reportTab++)
-        {
-            ShowPage("report");
-            App.Render(root,Path.Combine(directory,$"tab{reportTab}.png"));
-        }
-        reportTab = 0;
-        foreach (var name in new[] {"models","groups","field","orders","support","rules"})
-        {
-            var editor = new Editor(data.Draft,name);
-            if (editor.Content is FrameworkElement content)
-            {
-                if (content is System.Windows.Controls.Panel layout) layout.Background = ColorOf(Paper);
-                App.Render(content,Path.Combine(directory,name+".png"));
-            }
-            if (name == "groups") editor.VerifyForms();
-            editor.Close();
-        }
-        foreach (var scenario in data.Templates.Values.Where(s => s.Id != data.Draft.Id))
-        {
-            var other = new Editor(scenario, "groups");
-            other.VerifyForms();
-            other.Close();
-        }
-        data.Change(data.Draft);
-        data.Resume(true,false,default);
-        string target = data.Draft.Groups[0].Id;
-        var future = new Order(target,Mission.Reserve,AtSeconds:1);
-        data.ChangeOrders(data.Draft with { Orders = [..data.Draft.Orders, future] });
-        data.Resume(true,false,default);
-        data.Resume(false,true,default);
-        if (!data.Result!.Report.Journal.Any(e=>e.Event=="order" && e.TimeMs==1000 && e.Subject==target))
-            throw new InvalidOperationException("Вмешательство ГМа не зарегистрировано.");
-        Files.Replay(data.Result);
-    }
 }

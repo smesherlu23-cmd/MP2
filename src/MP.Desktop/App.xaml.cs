@@ -41,9 +41,8 @@ public partial class App : System.Windows.Application
         }
     }
 
-    internal static void Render(FrameworkElement element, string path)
+    internal static void Render(FrameworkElement element, string path, int width=1340, int height=870)
     {
-        const int width = 1340, height = 870;
         element.Measure(new Size(width, height));
         element.Arrange(new Rect(0,0,width,height));
         element.UpdateLayout();

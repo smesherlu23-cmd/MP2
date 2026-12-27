@@ -10,7 +10,9 @@ namespace MP.Infrastructure;
 
 public sealed partial class Workspace
 {
-    private sealed record Manifest(int Format, bool Draft, RunInfo[] Runs, long[] Ledger);
+    private sealed record Manifest(int Format, bool Draft, RunInfo[] Runs, long[] Ledger,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string[]? Scenarios = null);
 
     private void Checkpoint(Archive db)
     {
@@ -41,9 +43,13 @@ public sealed partial class Workspace
                     writer.Write(json);
                 }
                 var draft = Read<Scenario>(db, "draft");
-                var manifest = new Manifest(1, draft != null, [.. db.List()], Ledger(db));
+                var names = Names(db);
+                var manifest = new Manifest(names.Length == 0 ? 1 : 2, draft != null, [.. db.List()], Ledger(db),
+                    names.Length == 0 ? null : names);
                 Add(zip, "manifest.json", Files.Write(manifest));
                 if (draft != null) Add(zip, "draft.json", Files.Write(draft));
+                for (int i = 0; i < names.Length; i++)
+                    Add(zip, $"scenarios/{i}.json", Files.Write(Read<Scenario>(db, Prefix + names[i])!));
                 foreach (var run in manifest.Runs)
                     Add(zip, $"runs/{run.Id}.json", Files.Write(db.Get(run.Id)));
             }
@@ -60,7 +66,7 @@ public sealed partial class Workspace
         using var zip = ZipFile.OpenRead(zipPath);
         var manifest = Validate(zip);
         return $"Вариантов боёв — {manifest.Runs.Length}, выбрано — {manifest.Runs.Count(r => r.Selected)}, " +
-               $"перенесено в карточки — {manifest.Ledger.Length}. Черновик — {(manifest.Draft ? "есть" : "нет")}.";
+               $"перенесено в карточки — {manifest.Ledger.Length}. Сценариев — {(manifest.Draft ? 1 : 0) + (manifest.Scenarios?.Length ?? 0)}.";
     }
 
     public void Restore(string zipPath)
@@ -74,6 +80,8 @@ public sealed partial class Workspace
         Checkpoint(db);
         db.ClearForRestore();
         if (manifest.Draft) Save(db, "draft", Get<Scenario>(zip, "draft.json"));
+        for (int i = 0; i < (manifest.Scenarios?.Length ?? 0); i++)
+            Save(db, Prefix + manifest.Scenarios![i], Get<Scenario>(zip, $"scenarios/{i}.json"));
         foreach (var run in manifest.Runs)
         {
             db.RestoreVariant(run.Id, Get<RunRecord>(zip, $"runs/{run.Id}.json"));
@@ -101,9 +109,24 @@ public sealed partial class Workspace
             zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count() != zip.Entries.Count)
             throw new InvalidDataException("Слишком крупная запись или повтор файла в архиве.");
         var manifest = Get<Manifest>(zip, "manifest.json");
-        if (manifest.Format != 1 || zip.Entries.Count != 1 + (manifest.Draft ? 1 : 0) + manifest.Runs.Length)
+        var names = manifest.Scenarios ?? [];
+        if (manifest.Format != (names.Length == 0 ? 1 : 2) ||
+            zip.Entries.Count != 1 + (manifest.Draft ? 1 : 0) + manifest.Runs.Length + names.Length)
             throw new InvalidDataException("Неизвестный формат или состав архива MP.");
-        if (manifest.Draft) CheckScenario(Get<Scenario>(zip, "draft.json"));
+        var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
+        if (manifest.Draft)
+        {
+            var draft = Get<Scenario>(zip, "draft.json");
+            CheckScenario(draft);
+            scenarioIds.Add(draft.Id);
+        }
+        for (int i = 0; i < names.Length; i++)
+        {
+            var s = Get<Scenario>(zip, $"scenarios/{i}.json");
+            CheckScenario(s);
+            if (s.Id != names[i] || !scenarioIds.Add(s.Id))
+                throw new InvalidDataException("Повтор или несовпадение имени сценария.");
+        }
         var selected = new HashSet<string>();
         var indexed = new Dictionary<long, string>();
         foreach (var run in manifest.Runs)

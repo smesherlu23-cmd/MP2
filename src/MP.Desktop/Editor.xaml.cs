@@ -1,9 +1,8 @@
-using System.Windows.Input;
 using Point = MP.Domain.Point;
 
 namespace MP.Desktop;
 
-public sealed partial class Editor : Window
+public sealed partial class Editor : UserControl
 {
     private sealed record Section(string Key, string Title, string Hint, Type Entity, List<object> Rows)
     {
@@ -17,46 +16,92 @@ public sealed partial class Editor : Window
     private int selected = -1;
     private bool switching;
     private Func<object>? read;
-    public Scenario Result { get; private set; }
+    private readonly Scenario initial;
+    private readonly Dictionary<string, (int Index, string Filter)> history = [];
+    private static readonly string[][] steps =
+    [
+        ["scenario", "rules"],
+        ["field", "links", "districts"],
+        ["groups", "models", "gear", "personal", "transfer"],
+        ["orders", "goals", "decisions"],
+        ["support", "air", "profiles", "supply", "work"]
+    ];
 
     public Editor(Scenario scenario, string section)
     {
-        Result = scenario;
+        initial = scenario;
         InitializeComponent();
-        Width = Math.Min(Width, SystemParameters.WorkArea.Width - 32);
-        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 32);
-        ScenarioName.Text = scenario.Id;
+        PreviewKeyDown += EditorShortcuts;
+        Views.SelectedIndex = scenario.Groups.Length > 250 ? 1 : 0;
         var rules = scenario.Rules;
         static Section List<T>(string key, string name, string help, T[]? data) where T : class =>
             new(key, name, help, typeof(T), (data ?? []).Cast<object>().ToList());
         pages =
         [
-            List<Scenario>("scenario", "Сценарий", "Измените название, чтобы создать отдельный бой в статистике.", [scenario]),
-            List("groups", "Группы", "Выберите образцы и количество. Копия получит новые номера и начальный приказ группы. Для временной группы оставьте состав пустым.", scenario.Groups),
-            List("models", "Бойцы и машины", "Для машины укажите вид экипажа, число мест и минимальный состав. Боевые свойства предмета берутся из каталога, если выбран комплект.", rules.Models),
+            List<Scenario>("scenario", "Основное", "Для отдельного боя задайте новое название. Если хотите сравнить несколько исходов, оставьте прежнее.", [scenario]),
+            List("groups", "Силы", "Состав группы задаётся по шаблонам. У каждого участника свой номер.", scenario.Groups),
+            List("models", "Шаблоны", "Для машины укажите вид экипажа, число мест и минимальный состав. Боевые свойства предмета берутся из каталога, если выбран комплект.", rules.Models),
             List("gear", "Оснащение", "Свойства комплекта действуют у всех его носителей. Тип боеприпасов должен совпадать с запасами склада.", rules.Catalogue),
             List("personal", "Личные карточки", "Укажите номер участника и индивидуальные отличия от образца. Пустое поле боезапаса сохраняет стандартный запас.", scenario.Overrides),
             List("transfer", "Переводы", "Для выделения бойца или машины укажите номер и группу назначения. Экипаж следует за машиной.", scenario.Transfers),
-            List("field", "Точки", "Длина задаёт путь внутри точки. Для автоматической застройки выберите шаблон. Оставьте лимит видимости пустым для полного обзора.", scenario.Points),
+            List("field", "Точки", "Длина задаёт путь внутри точки. Шаблон застройки добавляет здания автоматически.", scenario.Points),
             List("links", "Связи", "Конец первой точки соединён с началом второй. Пустой обратный режим повторяет прямой. Можно привязать открытие к завершению работы.", scenario.Links),
             List("districts", "Застройка", "По этому шаблону движок сам расположит дома. Время входа учитывается и на выходе.", rules.Districts),
-            List("orders", "Приказы", "Укажите сторону, группу или номер участника. Для движения и занятия перечислите точки по порядку, без начальной. Время отсчитывается от старта боя.", scenario.Orders),
-            List("goals", "Задачи", "Для захвата выберите ключевые точки. Для удержания нужна одна точка, для прибытия также укажите группу. Сюжетные задачи оценивает ГМ.", scenario.Objectives),
+            List("orders", "Приказы", "Выберите сторону, группу или участника. Движок использует поля приказа, а текст остаётся для ведущего.", scenario.Orders),
+            List("goals", "Задачи", "Выберите критерий выполнения задачи.", scenario.Objectives),
             List("support", "Артиллерия", "Серия завершается после последнего залпа. В приказе можно задать ожидание серии по её названию.", scenario.Barrages),
             List("air", "Авиация", "Выберите отдельные группы для экипажа и пассажиров. ПВО учитывается по моделям и личному оснащению.", scenario.Flights),
-            List("profiles", "Поддержка", "Условные игровые параметры события. Шаблон можно назначить серии залпов или воздушному заданию.", rules.Support),
+            List("profiles", "Профили", "Условные игровые параметры события. Шаблон можно назначить серии залпов или воздушному заданию.", rules.Support),
             List("supply", "Склады", "Выдача доступна в указанном месте с момента доставки. Оставьте время равным нулю для начальных запасов.", scenario.Depots),
             List("work", "Работы", "Выберите участника с инженерной службой. Название работы можно использовать в связи и приказе.", scenario.Works),
             List("decisions", "Решения ГМа", "Замените оценку задачи и укажите причину. Изменение отразится в журнале нового расчёта.", scenario.Decisions),
-            List<RuleSet>("rules", "Правила", "Влияние кубика меняется с шагом 5%. Поправки к наблюдению задаются в процентных пунктах от −100 до 100.", [rules])
+            List<RuleSet>("rules", "Правила", "Кубик и его влияние сохранятся при выборе другого шаблона.", [rules])
         ];
-        page = pages.FirstOrDefault(p => p.Key == section) ?? pages[1];
-        switching = true;
-        Sections.ItemsSource = pages;
-        Sections.SelectedItem = page;
-        Sections.ScrollIntoView(page);
-        switching = false;
+        page = pages.Single(p => p.Key == section);
         OpenPage(page);
+    }
+
+    internal event Action<string>? SectionNavigated;
+    internal event Action? RecordSelected;
+    internal string SectionKey => page.Key;
+    internal int SelectedIndex => selected;
+
+    internal bool NavigateTo(string key)
+    {
+        if (!Commit()) return false;
+        OpenPage(pages.Single(p => p.Key == key));
+        return true;
+    }
+
+    internal void FocusSide(string side)
+    {
+        int index=page.Rows.FindIndex(x => x switch {
+            Formation g=>g.Side==side, Order o=>o.Target==side, Objective goal=>goal.Side==side, _=>false });
+        if (index<0 && page.Key=="orders")
+        {
+            var groups=Rows<Formation>().Where(g=>g.Side==side).Select(g=>g.Id).ToHashSet();
+            index=page.Rows.FindIndex(x=>x is Order o && groups.Contains(o.Target));
+        }
+        if (index >= 0) SelectRecord(index);
+    }
+
+    internal bool SelectRecord(int index)
+    {
+        if (index < 0 || index >= page.Rows.Count || !Commit()) return false;
+        switching = true;
+        Filter.Clear();
+        switching = false;
+        SetInspector(true);
+        RefreshRows(index);
+        return true;
+    }
+
+    internal bool TryRead(out Scenario scenario)
+    {
+        scenario = initial;
+        if (!Commit()) return false;
+        scenario = Draft();
+        return true;
     }
 
     private T[] Rows<T>() where T : class => pages.Single(p => p.Entity == typeof(T)).Rows.Cast<T>().ToArray();
@@ -88,24 +133,35 @@ public sealed partial class Editor : Window
     private void OpenPage(Section next)
     {
         switching = true;
+        if (Entries.ItemsSource != null)
+            history[page.Key] = (selected, Filter.Text);
         page = next;
-        RecordsColumn.Width = new GridLength(page.Single ? 0 : 277);
+        var tabs = steps.Single(s => s.Contains(page.Key));
+        if (!Sections.Items.Contains(page))
+            Sections.ItemsSource = tabs.Select(key => pages.Single(p => p.Key == key)).ToArray();
+        Sections.SelectedItem = page;
+        ConfigurePanes();
         ListTitle.Text = page.Title;
-        Filter.Clear();
+        var prior = history.GetValueOrDefault(page.Key, (Index: 0, Filter: ""));
+        Filter.Text = prior.Filter;
         Hint.Text = page.Hint;
         switching = false;
-        RefreshRows(0);
+        RefreshRows(prior.Index);
     }
 
     private void RefreshRows(int preferred)
     {
         switching = true;
+        string query = Filter.Text.Trim();
         var matches = page.Rows.Select((v, i) => Describe(i, v))
-            .Where(x => (x.Title + " " + x.Subtitle).Contains(Filter.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(x => query.Length == 0 || $"{x.Title} {x.Subtitle}".Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                page.Rows[x.Index] is Formation f && ($"{f.Player} {f.Detachment}".Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    f.Units.Any(b => $"{b.Model} {b.Prefix}".Contains(query, StringComparison.OrdinalIgnoreCase)))).ToArray();
         Entries.ItemsSource = matches;
         Entries.SelectedItem = matches.FirstOrDefault(x => x.Index == preferred) ?? matches.FirstOrDefault();
-        if (Entries.SelectedItem != null) Entries.ScrollIntoView(Entries.SelectedItem);
-        RowCount.Text = $"{matches.Length} / {page.Rows.Count}";
+        RowCount.ToolTip = null;
+        RowCount.Text = $"Показано {matches.Length} из {page.Rows.Count}";
+        RebuildChart();
         switching = false;
         ShowRow();
     }
@@ -139,17 +195,32 @@ public sealed partial class Editor : Window
     private void ShowRow()
     {
         Fields.Children.Clear();
+        NameScope.SetNameScope(Fields, new NameScope());
         Scroll.ScrollToTop();
         var row = Entries.SelectedItem as Row;
         selected = row?.Index ?? -1;
-        DeleteButton.IsEnabled = CopyButton.IsEnabled = selected >= 0;
-        FormTitle.Text = page.Single ? page.Title : row?.Title ?? page.Title;
+        Actions.IsEnabled = selected >= 0;
+        Hint.Text = page.Hint;
+        editorName = null;
+        Feedback.Visibility = Visibility.Collapsed;
+        FormTitle.Text = page.Key switch
+        {
+            "scenario" => "Название и время боя",
+            "rules" => "Правила расчёта",
+            _ => row?.Title ?? page.Title
+        };
+        FormTitle.ToolTip = FormTitle.Text;
         if (row == null)
         {
             read = null;
-            Fields.Children.Add(Label(page.Rows.Count == 0 ? "Нажмите «Добавить», чтобы создать первую запись." : "Подходящих записей нет."));
+            bool empty = page.Rows.Count == 0;
+            Fields.Children.Add(Label(empty ? "В этом разделе пока нет записей." : "По вашему запросу ничего не найдено."));
+            var button = empty ? Small("Добавить запись", () => Insert(false)) : Small("Очистить поиск", Filter.Clear);
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            Fields.Children.Add(button.Gap(0,12));
         }
         else read = BuildForm(page.Rows[selected]);
+        MarkSelected();
     }
 
     private bool Commit()
@@ -167,9 +238,11 @@ public sealed partial class Editor : Window
                     throw new ArgumentException("Введите уникальное название в этом разделе.");
                 UpdateLinks(oldId, newId);
             }
+            if (before is Formation f && after is Formation g &&
+                (f.Player != g.Player || f.Detachment != g.Detachment || !f.Units.SequenceEqual(g.Units)))
+                rebuildTree = true;
             page.Rows[selected] = after;
-            Feedback.Text = "Изменения сохранятся после нажатия «Применить».";
-            Feedback.Foreground = Brushes.SlateGray;
+            Feedback.Visibility = Visibility.Collapsed;
             return true;
         }
         catch (Exception ex) { Error(ex); return false; }
@@ -229,21 +302,32 @@ public sealed partial class Editor : Window
 
     private void Error(Exception ex)
     {
+        SetInspector(true);
         Feedback.Text = ex.GetBaseException().Message;
-        Feedback.Foreground = Brushes.Firebrick;
+        Feedback.Visibility = Visibility.Visible;
     }
 
     private void SectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (switching || Sections.SelectedItem is not Section next) return;
-        if (Commit()) OpenPage(next);
+        if (Commit())
+        {
+            OpenPage(next);
+            SectionNavigated?.Invoke(page.Key);
+        }
         else { switching = true; Sections.SelectedItem = page; switching = false; }
     }
 
     private void EntryChanged(object sender, SelectionChangedEventArgs e)
     {
         if (switching || Entries.SelectedItem is not Row row) return;
-        if (Commit()) RefreshRows(row.Index);
+        var old = Entries.Items.Cast<Row>().FirstOrDefault(x => x.Index == selected);
+        if (Commit())
+        {
+            if (old == null || Describe(old.Index, page.Rows[old.Index]) == old && !rebuildTree) ShowRow();
+            else RefreshRows(row.Index);
+            if (page.Key is "models" or "groups") RecordSelected?.Invoke();
+        }
         else
         {
             switching = true;
@@ -257,8 +341,7 @@ public sealed partial class Editor : Window
         if (!switching && Commit()) RefreshRows(selected);
     }
 
-    private void AddClicked(object sender, RoutedEventArgs e) => Insert(false);
-    private void CopyClicked(object sender, RoutedEventArgs e) => Insert(true);
+    private void AddClicked(object sender, RoutedEventArgs e) => AddRecord();
 
     private string Prefix()
     {
@@ -268,9 +351,11 @@ public sealed partial class Editor : Window
         return $"U{n}";
     }
 
-    private void Insert(bool copy)
+    internal bool AddRecord(bool copy = false, string? side = null) => Insert(copy, side);
+
+    private bool Insert(bool copy, string? side = null, Model? template = null)
     {
-        if (!Commit()) return;
+        if (page.Single || copy && selected < 0 || !Commit()) return false;
         var type = page.Entity;
         var ctor = type.GetConstructors().Single();
         var args = ctor.GetParameters().Select(p =>
@@ -285,12 +370,47 @@ public sealed partial class Editor : Window
         if (type.GetProperty("Id") != null)
         {
             var names = page.Rows.Select(x => type.GetProperty("Id")!.GetValue(x) as string).ToHashSet();
-            string stem = copy ? $"{args[0]} · копия" : "Запись";
+            string stem = copy ? $"{args[0]} · копия" : page.Key switch
+            {
+                "groups" => "Группа", "models" => "Шаблон", "gear" => "Комплект", "field" => "Точка",
+                "districts" => "Застройка", "goals" => "Задача", "support" => "Серия", "air" => "Вылет",
+                "profiles" => "Профиль", "supply" => "Склад", "work" => "Работа", _ => "Запись"
+            };
             int n = 1;
             while (names.Contains($"{stem} {n}")) n++;
             args[0] = $"{stem} {n}";
         }
         object added = ctor.Invoke(args);
+        if (!copy)
+        {
+            added = added switch
+            {
+                Objective o => o with { Side = side ?? o.Side, Points = Rows<Point>().Take(1).Select(p => p.Id).ToArray() },
+                Order o => o with { Target = side ?? o.Target },
+                Barrage b => b with { Side = side ?? b.Side },
+                Flight f => f with { Side = side ?? f.Side, Crew = "" },
+                Depot d => d with { Side = side ?? d.Side },
+                _ => added
+            };
+        }
+        if (added is Order order)
+        {
+            var taken = Rows<Order>().Where(x => x.Target == order.Target).Select(x => x.AtSeconds).ToHashSet();
+            int time = order.AtSeconds;
+            while (taken.Contains(time)) time = time == int.MaxValue ? 0 : time + 1;
+            added = order with { AtSeconds = time };
+        }
+        if (!copy && added is Formation fresh)
+        {
+            var sibling = selected >= 0 ? (Formation)page.Rows[selected] : null;
+            if (side != null && sibling?.Side != side) sibling = Rows<Formation>().FirstOrDefault(f => f.Side == side);
+            added = fresh with
+            {
+                Side = side ?? sibling?.Side ?? fresh.Side, Point = sibling?.Point ?? fresh.Point,
+                Player = sibling?.Player, Detachment = sibling?.Detachment, Meter = sibling?.Meter ?? 0,
+                Units = template == null ? [] : [new Batch(Prefix(), template.Id, 1)]
+            };
+        }
         if (copy && added is Formation g)
         {
             string root = Prefix();
@@ -311,46 +431,41 @@ public sealed partial class Editor : Window
         switching = true;
         Filter.Clear();
         switching = false;
+        SetInspector(true);
         RefreshRows(page.Rows.Count - 1);
+        BeginEdit();
+        return true;
     }
 
-    private void DeleteClicked(object sender, RoutedEventArgs e)
+    private void DeleteRecord()
     {
-        if (selected < 0 || MessageBox.Show(this, $"Удалить «{FormTitle.Text}» из черновика?", "Удаление записи",
-            MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (selected < 0 || MessageBox.Show(Window.GetWindow(this), $"Удалить «{FormTitle.Text}» из черновика?", "Удаление записи",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         page.Rows.RemoveAt(selected);
         RefreshRows(Math.Min(selected, page.Rows.Count - 1));
     }
 
-    private void SaveClicked(object sender, RoutedEventArgs e)
-    {
-        if (!Commit()) return;
-        try
-        {
-            var draft = Draft();
-            var battle = new Battle(draft);
-            battle.Step();
-            Result = draft;
-            DialogResult = true;
-        }
-        catch (Exception ex) { Error(ex); }
-    }
-
-    private void OnKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
-        SaveClicked(sender, e);
-        e.Handled = true;
-    }
-
-    // Проверка без показа модального окна. Проходит тот же путь, что и смена
-    // раздела мышью. Контролы не должны менять данные без ввода пользователя.
+    // Проходим те же вкладки и записи, что и при переключении в интерфейсе.
     internal void VerifyForms()
     {
         var current = page;
+        if (!NavigateTo("scenario")) throw new InvalidOperationException("Не открылись параметры боя.");
+        var minutes = (TextBox)Fields.FindName("Minutes")!;
+        var seconds = (TextBox)Fields.FindName("Seconds")!;
+        seconds.Text = "60";
+        if (NavigateTo("field") || page.Key != "scenario" || Feedback.Visibility != Visibility.Visible || seconds.Text != "60")
+            throw new InvalidOperationException("Проверка времени пропустила неверный ввод или потеряла значение.");
+        minutes.Text = "12";
+        seconds.Text = "34";
+        if (!TryRead(out var adjusted) || adjusted.LimitSeconds != 754)
+            throw new InvalidOperationException("Ошибка перевода длительности в секунды.");
+        minutes.Text = (initial.LimitSeconds / 60).ToString();
+        seconds.Text = (initial.LimitSeconds % 60).ToString();
         foreach (var target in pages)
         {
-            OpenPage(target);
+            if (!NavigateTo(target.Key) || !ReferenceEquals(Sections.SelectedItem,target) ||
+                Sections.Items.Count != steps.Single(s => s.Contains(target.Key)).Length)
+                throw new InvalidOperationException($"Не открылась вкладка «{target.Title}».");
             for (int i = 0; i < target.Rows.Count; i++)
             {
                 if (i != selected) Entries.SelectedIndex = i;
@@ -359,7 +474,7 @@ public sealed partial class Editor : Window
                     throw new InvalidOperationException($"Форма «{target.Title}», строка {i + 1} изменила исходные данные.");
             }
         }
-        if (Files.Write(Result) != Files.Write(Draft()))
+        if (Files.Write(initial) != Files.Write(Draft()))
             throw new InvalidOperationException("Сценарий изменился при переходе между формами.");
         OpenPage(current);
     }

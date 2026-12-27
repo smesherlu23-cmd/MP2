@@ -4,7 +4,8 @@
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <AssemblyName>MP</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.2.2</Version>
+    <ApplicationIcon>MP.ico</ApplicationIcon>
     <Product>MP · Рабочее место ГМа</Product>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Standalone)' == 'true'">
@@ -13,6 +14,7 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Echelon.png" />
     <EmbeddedResource Include="../../examples/*.json" LogicalName="examples/%(Filename)%(Extension)" />
     <ProjectReference Include="../MP.Infrastructure/MP.Infrastructure.csproj" />
   </ItemGroup>

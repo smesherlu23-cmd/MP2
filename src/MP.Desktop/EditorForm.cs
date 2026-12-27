@@ -7,18 +7,21 @@ namespace MP.Desktop;
 public sealed partial class Editor
 {
     private readonly List<TextBox> formPrefixes = [];
-    private sealed record Choice(string Name, object? Value);
+    private sealed record Choice(string Name, object? Value)
+    {
+        public override string ToString() => Name;
+    }
 
     private static TextBlock Label(string value) => new()
     {
-        Text = value, Foreground = new SolidColorBrush(Color.FromRgb(67, 87, 115)),
+        Text = value, Foreground = ColorOf("#C9C9CF"),
         FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
 
     private static Button Small(string text, Action action)
     {
-        var button = new Button { Content = text, Padding = new Thickness(10, 5, 10, 5), MinHeight = 32 };
-        button.Click += (_, _) => action();
+        var button = new Button { Content = text, Padding = new Thickness(10, 5, 10, 5), MinHeight = 32, Foreground = ColorOf(Blue) };
+        button.Click += (_, _) => Guard(action);
         return button;
     }
 
@@ -34,8 +37,8 @@ public sealed partial class Editor
 
     private static FrameworkElement Pair(string title, FrameworkElement control, string? help)
     {
-        var container = new Grid { Margin = new Thickness(0, 5, 0, 5) };
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
+        var container = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
         container.ColumnDefinitions.Add(new ColumnDefinition());
         var caption = Label(title);
         caption.Margin = new Thickness(0, 0, 12, 0);
@@ -50,6 +53,7 @@ public sealed partial class Editor
     private Func<object> BuildForm(object value)
     {
         formPrefixes.Clear();
+        if (value is Scenario scenario) return ScenarioForm(scenario);
         Type type = value.GetType();
         var ctor = type.GetConstructors().Single();
         var getters = new Func<object?>[ctor.GetParameters().Length];
@@ -70,7 +74,16 @@ public sealed partial class Editor
                 getters[p.Position] = ListField(p, original as string[]);
             else getters[p.Position] = Scalar(p, original);
             if (Fields.Children.Count > position)
-                form[key] = (FrameworkElement)Fields.Children[position];
+            {
+                var field = (FrameworkElement)Fields.Children[position];
+                form[key] = field;
+                // Скрытые поля сменившегося действия не должны блокировать переход.
+                if (value is Order or Objective or Model)
+                {
+                    var readVisible = getters[p.Position];
+                    getters[p.Position] = () => field.Visibility == Visibility.Collapsed ? original : readVisible();
+                }
+            }
         }
         if (value is Model)
         {
@@ -101,12 +114,17 @@ public sealed partial class Editor
                 ShowGear();
             }
         }
+        OrganizeFields(value, form);
         return () =>
         {
             object row = ctor.Invoke(getters.Select(get => get()).ToArray());
-            return row is Model { Kind: Kind.Person } person
-                ? person with { CrewModel = null, CrewCount = 0, MinimumCrew = 0 }
-                : row;
+            return row switch
+            {
+                Model { Kind: Kind.Person } person => person with { CrewModel = null, CrewCount = 0, MinimumCrew = 0 },
+                Order { Mission: Mission.Hold or Mission.Reserve } order when order.Route?.Length > 0 || order.Meter != null =>
+                    order with { Route = null, Meter = null },
+                _ => row
+            };
         };
     }
 
@@ -144,9 +162,11 @@ public sealed partial class Editor
         {
             var toggle = new CheckBox
             {
-                Content = title, IsChecked = original is true, ToolTip = hint,
-                Margin = new Thickness(176, 9, 0, 9), VerticalContentAlignment = VerticalAlignment.Center
+                Content = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap },
+                IsChecked = original is true, ToolTip = hint,
+                Margin = new Thickness(132, 9, 0, 9), VerticalContentAlignment = VerticalAlignment.Center
             };
+            System.Windows.Automation.AutomationProperties.SetName(toggle, title);
             Fields.Children.Add(toggle);
             return () => toggle.IsChecked == true;
         }
@@ -170,10 +190,11 @@ public sealed partial class Editor
                 Update();
                 Fields.Children.Add(frame);
             }
-            return () => string.IsNullOrWhiteSpace(combo.Text) && parameter.HasDefaultValue ? null : combo.Text.Trim();
+            return () => string.IsNullOrWhiteSpace(combo.Text) && parameter.HasDefaultValue && original is not "" ? null : combo.Text.Trim();
         }
 
         var edit = new TextBox { Text = original?.ToString() ?? "" };
+        if (key is "Id" or "Name") editorName = edit;
         if (key is "Text" or "Reason")
         {
             edit.TextWrapping = TextWrapping.Wrap;
@@ -185,11 +206,10 @@ public sealed partial class Editor
         return () =>
         {
             var text = edit.Text.Trim();
-            if (text.Length == 0 && (nullable || type == typeof(string) && parameter.HasDefaultValue)) return null;
+            if (text.Length == 0 && (nullable || type == typeof(string) && parameter.HasDefaultValue && original is not "")) return null;
             if (type != typeof(int)) return text;
             if (int.TryParse(text, out int number)) return number;
-            edit.BringIntoView();
-            edit.Focus();
+            FocusOn(edit);
             throw new ArgumentException($"Поле «{title}» должно содержать целое число.");
         };
     }
@@ -206,6 +226,8 @@ public sealed partial class Editor
         };
         var helper = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
         var picker = Picker(Suggestions(key));
+        System.Windows.Automation.AutomationProperties.SetName(picker, FieldName(key) + " · добавить");
+        System.Windows.Automation.AutomationProperties.SetName(edit, FieldName(key));
         var button = Small("＋", () =>
         {
             if (string.IsNullOrWhiteSpace(picker.Text)) return;
@@ -215,12 +237,13 @@ public sealed partial class Editor
         });
         button.Margin = new Thickness(6, 0, 0, 0);
         button.ToolTip = "Добавить в конец списка";
+        System.Windows.Automation.AutomationProperties.SetName(button, "Добавить в конец списка");
         DockPanel.SetDock(button, Dock.Right);
         helper.Children.Add(button);
         helper.Children.Add(picker);
         panel.Children.Add(helper);
         panel.Children.Add(edit);
-        var note = Label("По одному значению в строке. Можно вводить вручную.");
+        var note = Label(key == "Route" ? "По одной точке в строке. Пропустите исходную точку." : "По одному значению в строке.");
         note.FontSize = 12;
         note.Margin = new Thickness(0, 4, 0, 0);
         panel.Children.Add(note);
@@ -237,46 +260,54 @@ public sealed partial class Editor
         var cards = new StackPanel();
         var getters = new List<Func<Batch>>();
         var models = Rows<Model>();
-        var title = new DockPanel { Margin = new Thickness(0, 10, 0, 5) };
-        var total = Label("");
-        title.Children.Add(new TextBlock
-        {
-            Text = "Состав группы", FontWeight = FontWeights.SemiBold, FontSize = 16,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        total.HorizontalAlignment = HorizontalAlignment.Right;
-        title.Children.Add(total);
+        var total = Widgets.Label("", 12, Muted);
+        var title = Split(Widgets.Label("Собственный состав", 14, Ink, true), total).Gap(0,14,0,9);
         Fields.Children.Add(title);
+
+        static Grid LineOf(params FrameworkElement[] controls)
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(87) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(35) });
+            for (int i = 0; i < controls.Length; i++)
+            {
+                var cell = controls[i];
+                Grid.SetColumn(cell, i);
+                row.Children.Add(cell.Gap(i == 0 ? 0 : 6));
+            }
+            return row;
+        }
+        var header = LineOf(Widgets.Label("Шаблон", 12, Muted), Widgets.Label("Кол-во", 12, Muted),
+            Widgets.Label("Префикс", 12, Muted));
+        header.ToolTip = Explain("Prefix");
+        Fields.Children.Add(header);
         Fields.Children.Add(cards);
 
         void Refresh()
         {
+            header.Visibility = getters.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             try
             {
                 var batches = getters.Select(g => g()).ToArray();
                 var count = batches.Sum(b => (long)b.Count);
                 var crew = batches.Sum(b => (long)b.Count * (models.FirstOrDefault(x => x.Id == b.Model)?.CrewCount ?? 0));
-                total.Text = crew == 0 ? $"Всего {count}" : $"Всего {count}  +  экипажи {crew}";
+                total.Text = crew == 0 ? $"Всего {count:N0}" : $"Всего {count + crew:N0}  ·  экипажи {crew:N0}";
             }
             catch (Exception ex) when (ex is ArgumentException or OverflowException) { total.Text = "Проверьте состав"; }
         }
 
         void Add(Batch batch)
         {
-            var body = new StackPanel();
-            var card = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(243, 246, 250)),
-                CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 8),
-                Margin = new Thickness(0, 4, 0, 4), Child = body
-            };
             var model = Picker(models.Select(x => x.Id), batch.Model);
-            var count = new TextBox { Text = batch.Count.ToString(), MinWidth = 50 };
-            var prefix = new TextBox { Text = batch.Prefix, MinWidth = 64 };
+            var count = new TextBox { Text = batch.Count.ToString(), Padding = new Thickness(6,4,6,4) };
+            var prefix = new TextBox { Text = batch.Prefix, Padding = new Thickness(6,4,6,4), ToolTip = Explain("Prefix") };
             formPrefixes.Add(prefix);
-            var preview = new Image { Height = 64, Width = 96, Stretch = Stretch.Uniform };
-            var summary = Label("");
-            var footer = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
+            var preview = new Image { Height = 28, Width = 45, Stretch = Stretch.Uniform };
+            System.Windows.Automation.AutomationProperties.SetName(model, "Шаблон");
+            System.Windows.Automation.AutomationProperties.SetName(count, "Количество");
+            System.Windows.Automation.AutomationProperties.SetName(prefix, "Префикс личных номеров");
             Batch Get()
             {
                 if (!int.TryParse(count.Text, out int size) || size is < 1 or > 10000)
@@ -284,44 +315,64 @@ public sealed partial class Editor
                 return new(prefix.Text.Trim(), model.Text.Trim(), size);
             }
             getters.Add(Get);
-            var remove = Small("Убрать", () =>
+            var remove = new Button { Content = "×", Padding = new Thickness(0), FontSize = 17,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0), ToolTip = "Убрать из состава" };
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Убрать из состава");
+            var row = LineOf(model, count, prefix, remove);
+            var description = Widgets.Label("", 12, Muted);
+            var body = Stack(row, Widgets.Row(preview, description).Gap(2,2));
+            remove.Click += (_, _) =>
             {
-                cards.Children.Remove(card);
+                cards.Children.Remove(body);
                 getters.Remove(Get);
                 formPrefixes.Remove(prefix);
                 Refresh();
-            });
-            DockPanel.SetDock(remove, Dock.Right);
-            footer.Children.Add(remove);
-            footer.Children.Add(preview);
-            footer.Children.Add(summary);
-
+            };
+            void NumbersLine()
+            {
+                string number = prefix.Text.Trim();
+                description.Text = int.TryParse(count.Text, out int n) && n > 1
+                    ? $"{number}-0001 … {number}-{n:D4}" : $"{number}-0001";
+            }
             void DescribeBatch()
             {
                 var m = models.FirstOrDefault(x => x.Id == model.Text);
                 preview.Source = Decode(m?.Picture);
                 preview.Visibility = preview.Source == null ? Visibility.Collapsed : Visibility.Visible;
-                summary.Text = $"{prefix.Text.Trim()}-0001" + (m == null ? "" : $"   ·   {Translate(m.Kind)}");
+                preview.Margin = new Thickness(0,0,7,0);
+                model.ToolTip = m == null ? "Выберите шаблон из каталога." : $"{m.Id}  ·  {Translate(m.Kind)}";
+                NumbersLine();
                 Refresh();
             }
             model.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => DescribeBatch()));
-            count.TextChanged += (_, _) => Refresh();
-            prefix.TextChanged += (_, _) => summary.Text = $"{prefix.Text.Trim()}-0001";
-            body.Children.Add(Pair("Образец", model, null));
-            body.Children.Add(Pair("Количество", count, null));
-            body.Children.Add(Pair("Префикс номеров", prefix, Explain("Prefix")));
-            body.Children.Add(footer);
-            cards.Children.Add(card);
+            count.TextChanged += (_, _) => { NumbersLine(); Refresh(); };
+            prefix.TextChanged += (_, _) => NumbersLine();
+            cards.Children.Add(body.Gap(0,5,0,1));
             DescribeBatch();
         }
         foreach (var b in rows) Add(b);
         Refresh();
-        var more = Small("＋  Добавить образец в группу", () =>
+        var more = new Button { Content = "＋  Добавить из каталога…", HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(6,4,6,4), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Foreground = ColorOf(Blue), IsEnabled = models.Length != 0 };
+        more.Click += (_, _) =>
         {
-            Add(new Batch(Prefix(), models.FirstOrDefault()?.Id ?? "", 1));
-            Scroll.ScrollToEnd();
-        });
-        Fields.Children.Add(more);
+            var menu = new ContextMenu { PlacementTarget = more,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var template in models)
+            {
+                var item = new MenuItem { Header = template.Id, InputGestureText = Translate(template.Kind) };
+                item.Click += (_, _) =>
+                {
+                    Add(new Batch(Prefix(), template.Id, 1));
+                    more.BringIntoView();
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        Fields.Children.Add(more.Gap(0,6));
+        if (models.Length == 0) Fields.Children.Add(Label("Сначала создайте шаблон бойца или машины."));
         return () => getters.Select(g => g()).ToArray();
     }
 
@@ -344,7 +395,7 @@ public sealed partial class Editor
         line.Children.Add(Small("Выбрать фото…", () =>
         {
             var dialog = new OpenFileDialog { Filter = "Изображение|*.png;*.jpg;*.jpeg", Title = "Фото образца" };
-            if (dialog.ShowDialog(this) != true) return;
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             try
             {
                 if (new FileInfo(dialog.FileName).Length > 16 * 1024 * 1024)

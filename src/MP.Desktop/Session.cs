@@ -26,10 +26,37 @@ internal sealed class Session
         Draft = Store.Draft ?? Templates["Бой за деревню"];
     }
 
-    internal void Change(Scenario scenario)
+    private readonly List<Scenario> undo = [], redo = [];
+    internal bool CanUndo => undo.Count > 0;
+    internal bool CanRedo => redo.Count > 0;
+
+    internal void Change(Scenario scenario, bool switchScenario = false)
     {
         _ = new Battle(scenario);
-        Store.SaveDraft(scenario);
+        Store.SaveDraft(scenario, switchScenario);
+        if (switchScenario) undo.Clear();
+        else
+        {
+            if (undo.Count == 30) undo.RemoveAt(0);
+            undo.Add(Draft);
+        }
+        redo.Clear();
+        Adopt(scenario);
+    }
+
+    internal void Undo(bool forward)
+    {
+        var source = forward ? redo : undo;
+        if (source.Count == 0 || Active != null) return;
+        var previous = source[^1];
+        Store.SaveDraft(previous);
+        (forward ? undo : redo).Add(Draft);
+        source.RemoveAt(source.Count - 1);
+        Adopt(previous);
+    }
+
+    private void Adopt(Scenario scenario)
+    {
         Draft = scenario;
         Active = null;
         Result = null;
@@ -43,6 +70,10 @@ internal sealed class Session
         RunId = id;
         Active = null;
     }
+
+    // Если ошибка возникла при обработке события, состояние шага уже могло измениться.
+    // Дальнейший запуск должен заново загрузить сохранённые параметры.
+    internal void ClearFailedRun() => Active = null;
 
     internal void Resume(bool step, bool stop, CancellationToken token)
     {
@@ -71,6 +102,8 @@ internal sealed class Session
         if (updated.TimeMs != time || !updated.EventsSince(0).SequenceEqual(Active.EventsSince(0)))
             throw new InvalidOperationException("Изменения затрагивают уже прошедшие события. Сохраните отдельный вариант.");
         Store.SaveDraft(scenario);
+        undo.Clear();
+        redo.Clear();
         Draft = scenario;
         Active = updated;
     }
