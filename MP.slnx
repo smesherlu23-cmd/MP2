@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MP.Domain/MP.Domain.csproj" />
+    <Project Path="src/MP.Engine/MP.Engine.csproj" />
+    <Project Path="src/MP.Application/MP.Application.csproj" />
+    <Project Path="src/MP.Infrastructure/MP.Infrastructure.csproj" />
+    <Project Path="src/MP.Cli/MP.Cli.csproj" />
+    <Project Path="src/MP.Desktop/MP.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MP.Engine.Tests/MP.Engine.Tests.csproj" />
+  </Folder>
+</Solution>

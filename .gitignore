@@ -1,0 +1,14 @@
+/.tools/
+/.artifacts/
+/dist/
+**/bin/
+**/obj/
+.vs/
+.idea/
+TestResults/
+*.user
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.suo
