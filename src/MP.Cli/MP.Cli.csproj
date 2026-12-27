@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Version>0.2.0</Version>
+    <Product>MP · Движок ролевой игры</Product>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Standalone)' == 'true'">
+    <AssemblyName>MP</AssemblyName>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../examples/*.json" LogicalName="examples/%(Filename)%(Extension)" />
+    <ProjectReference Include="../MP.Infrastructure/MP.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

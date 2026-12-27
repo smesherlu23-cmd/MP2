@@ -1,0 +1,83 @@
+{
+  "id": "Нагрузка 10 000",
+  "seed": 16,
+  "limitSeconds": 60,
+  "rules": {
+    "models": [
+      {
+        "id": "Боец",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 6,
+        "chance": 40,
+        "power": 2,
+        "spread": 1,
+        "equipment": "Комплект 01"
+      }
+    ],
+    "observation": 100,
+    "intervalSeconds": 10,
+    "actionSeconds": 3
+  },
+  "points": [
+    {
+      "id": "А",
+      "length": 100,
+      "terrain": "поле",
+      "speedLimit": 2
+    }
+  ],
+  "links": [],
+  "groups": [
+    {
+      "id": "Первый",
+      "side": "Север",
+      "point": "А",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "F1",
+          "model": "Боец",
+          "count": 5000
+        }
+      ]
+    },
+    {
+      "id": "Второй",
+      "side": "Юг",
+      "point": "А",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "F2",
+          "model": "Боец",
+          "count": 5000
+        }
+      ]
+    }
+  ],
+  "orders": [
+    {
+      "target": "Север",
+      "mission": "hold"
+    },
+    {
+      "target": "Юг",
+      "mission": "hold"
+    }
+  ],
+  "objectives": [
+    {
+      "id": "Состав 1",
+      "side": "Север",
+      "goal": "preserve",
+      "required": 1000
+    },
+    {
+      "id": "Состав 2",
+      "side": "Юг",
+      "goal": "preserve",
+      "required": 1000
+    }
+  ]
+}

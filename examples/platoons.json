@@ -1,0 +1,149 @@
+{
+  "id": "У окраины",
+  "limitSeconds": 300,
+  "seed": 1234,
+  "rules": {
+    "models": [
+      {
+        "id": "Боец",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 6,
+        "chance": 40,
+        "power": 2,
+        "spread": 1,
+        "equipment": "Комплект 01"
+      },
+      {
+        "id": "Экипаж",
+        "kind": "person",
+        "speed": 2
+      },
+      {
+        "id": "Машина",
+        "kind": "vehicle",
+        "speed": 5,
+        "protection": 1,
+        "ammo": 4,
+        "chance": 50,
+        "power": 2,
+        "spread": 1,
+        "crewModel": "Экипаж",
+        "crewCount": 2,
+        "minimumCrew": 1
+      }
+    ],
+    "intervalSeconds": 10,
+    "actionSeconds": 5,
+    "dice": 6,
+    "influence": 10,
+    "observation": 85
+  },
+  "points": [
+    {
+      "id": "Лес",
+      "length": 500,
+      "terrain": "лес",
+      "speedLimit": 2,
+      "visibility": -20
+    },
+    {
+      "id": "Окраина",
+      "length": 150,
+      "terrain": "окраина",
+      "speedLimit": 3
+    }
+  ],
+  "links": [
+    {
+      "from": "Лес",
+      "to": "Окраина",
+      "access": "passage"
+    }
+  ],
+  "groups": [
+    {
+      "id": "Первый",
+      "side": "Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "F1",
+          "model": "Боец",
+          "count": 37
+        },
+        {
+          "prefix": "V1",
+          "model": "Машина",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Второй",
+      "side": "Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "F2",
+          "model": "Боец",
+          "count": 37
+        },
+        {
+          "prefix": "V2",
+          "model": "Машина",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "orders": [
+    {
+      "target": "Север",
+      "mission": "hold",
+      "text": "Удерживать окраину"
+    },
+    {
+      "target": "Юг",
+      "mission": "occupy",
+      "route": [
+        "Окраина"
+      ],
+      "text": "Занять окраину"
+    },
+    {
+      "target": "F2-0001",
+      "mission": "reserve",
+      "text": "Остаться в резерве"
+    }
+  ],
+  "overrides": [
+    {
+      "unit": "F1-0002",
+      "name": "Алексей",
+      "officer": true,
+      "training": 5,
+      "ammo": 8
+    }
+  ],
+  "objectives": [
+    {
+      "id": "Удержание",
+      "side": "Север",
+      "goal": "hold",
+      "points": [
+        "Окраина"
+      ]
+    },
+    {
+      "id": "Контроль",
+      "side": "Юг",
+      "goal": "control",
+      "points": [
+        "Окраина"
+      ]
+    }
+  ]
+}
