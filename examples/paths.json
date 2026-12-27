@@ -1,0 +1,185 @@
+{
+  "id": "Две дороги",
+  "seed": 171,
+  "limitSeconds": 45,
+  "rules": {
+    "models": [
+      {
+        "id": "Боец",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 6,
+        "chance": 40,
+        "power": 2,
+        "spread": 1,
+        "equipment": "Комплект 01"
+      },
+      {
+        "id": "Экипаж",
+        "kind": "person",
+        "speed": 2
+      },
+      {
+        "id": "Машина",
+        "kind": "vehicle",
+        "speed": 5,
+        "protection": 1,
+        "ammo": 4,
+        "chance": 50,
+        "power": 2,
+        "spread": 1,
+        "crewModel": "Экипаж",
+        "crewCount": 2,
+        "minimumCrew": 1
+      }
+    ],
+    "observation": 100
+  },
+  "points": [
+    {
+      "id": "База",
+      "length": 100,
+      "terrain": "площадка",
+      "speedLimit": 5
+    },
+    {
+      "id": "Мост",
+      "length": 60,
+      "terrain": "мост",
+      "speedLimit": 4
+    },
+    {
+      "id": "Парк",
+      "length": 90,
+      "terrain": "парк",
+      "speedLimit": 3
+    },
+    {
+      "id": "Станция",
+      "length": 120,
+      "terrain": "станция",
+      "speedLimit": 3
+    }
+  ],
+  "links": [
+    {
+      "from": "База",
+      "to": "Мост"
+    },
+    {
+      "from": "База",
+      "to": "Парк"
+    },
+    {
+      "from": "Парк",
+      "to": "Станция",
+      "access": "observe",
+      "reverse": "direct"
+    }
+  ],
+  "groups": [
+    {
+      "id": "А1",
+      "side": "Запад",
+      "point": "База",
+      "meter": 80,
+      "units": [
+        {
+          "prefix": "A",
+          "model": "Боец",
+          "count": 24
+        },
+        {
+          "prefix": "M",
+          "model": "Машина",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "А2",
+      "side": "Запад",
+      "point": "База",
+      "meter": 80,
+      "units": []
+    },
+    {
+      "id": "В1",
+      "side": "Восток",
+      "point": "Станция",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "B",
+          "model": "Боец",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "id": "В2",
+      "side": "Восток",
+      "point": "Станция",
+      "meter": 10,
+      "arrivalSeconds": 35,
+      "units": [
+        {
+          "prefix": "C",
+          "model": "Боец",
+          "count": 5
+        }
+      ]
+    }
+  ],
+  "transfers": [
+    {
+      "atSeconds": 0,
+      "units": [
+        "M-0002",
+        "A-0001"
+      ],
+      "toGroup": "А2"
+    }
+  ],
+  "orders": [
+    {
+      "target": "Запад",
+      "mission": "occupy",
+      "route": [
+        "Мост"
+      ]
+    },
+    {
+      "target": "А2",
+      "mission": "move",
+      "route": [
+        "Парк",
+        "Станция"
+      ],
+      "onContact": "stop"
+    },
+    {
+      "target": "Восток",
+      "mission": "hold"
+    }
+  ],
+  "objectives": [
+    {
+      "id": "Переход",
+      "side": "Запад",
+      "goal": "control",
+      "points": [
+        "Мост",
+        "Станция"
+      ]
+    },
+    {
+      "id": "Станция",
+      "side": "Восток",
+      "goal": "hold",
+      "points": [
+        "Станция"
+      ]
+    }
+  ]
+}

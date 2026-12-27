@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "mp.domain": {
+        "type": "Project"
+      },
+      "mp.engine": {
+        "type": "Project",
+        "dependencies": {
+          "MP.Domain": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

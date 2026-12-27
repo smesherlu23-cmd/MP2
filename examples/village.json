@@ -1,0 +1,994 @@
+{
+  "id": "Бой за деревню",
+  "limitSeconds": 3600,
+  "seed": 42,
+  "rules": {
+    "intervalSeconds": 30,
+    "actionSeconds": 8,
+    "observation": 70,
+    "dice": 6,
+    "influence": 10,
+    "reportSeconds": 3,
+    "serviceSeconds": 30,
+    "collect": true,
+    "models": [
+      {
+        "id": "Пехота",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 8,
+        "equipment": "Линия"
+      },
+      {
+        "id": "Специалист",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 6,
+        "equipment": "Дозор"
+      },
+      {
+        "id": "Экипаж",
+        "kind": "person",
+        "speed": 2
+      },
+      {
+        "id": "Офицер",
+        "kind": "person",
+        "speed": 2,
+        "ammo": 6,
+        "equipment": "Дозор",
+        "officer": true
+      },
+      {
+        "id": "Танк",
+        "kind": "vehicle",
+        "speed": 4,
+        "ammo": 10,
+        "equipment": "Броня",
+        "crewModel": "Экипаж",
+        "crewCount": 3,
+        "minimumCrew": 2
+      },
+      {
+        "id": "Медик",
+        "kind": "person",
+        "speed": 2,
+        "service": "medic"
+      },
+      {
+        "id": "Механик",
+        "kind": "person",
+        "speed": 2,
+        "service": "repair"
+      },
+      {
+        "id": "Инженер",
+        "kind": "person",
+        "speed": 2,
+        "service": "engineer"
+      },
+      {
+        "id": "Снабжение",
+        "kind": "person",
+        "speed": 2,
+        "service": "supply"
+      },
+      {
+        "id": "Эвакуация",
+        "kind": "person",
+        "speed": 2,
+        "service": "evacuation"
+      },
+      {
+        "id": "Тягач",
+        "kind": "person",
+        "speed": 2,
+        "service": "recovery"
+      }
+    ],
+    "catalogue": [
+      {
+        "id": "Линия",
+        "ammoType": "A",
+        "chance": 22,
+        "power": 2,
+        "spread": 1
+      },
+      {
+        "id": "Дозор",
+        "ammoType": "A",
+        "chance": 25,
+        "power": 2,
+        "spread": 1,
+        "airDefense": 30
+      },
+      {
+        "id": "Броня",
+        "ammoType": "B",
+        "chance": 32,
+        "power": 3,
+        "protection": 2,
+        "spread": 1
+      }
+    ],
+    "districts": [
+      {
+        "id": "Село",
+        "houses": 3,
+        "entrySeconds": 12,
+        "durability": 12
+      }
+    ],
+    "support": [
+      {
+        "id": "Поддержка",
+        "intervalSeconds": 20,
+        "accuracy": 6,
+        "power": 2,
+        "spread": 1,
+        "buildingDamage": 1
+      }
+    ]
+  },
+  "points": [
+    {
+      "id": "Лес",
+      "length": 500,
+      "terrain": "Лес",
+      "speedLimit": 2,
+      "visibility": -20
+    },
+    {
+      "id": "Поле",
+      "length": 460,
+      "terrain": "Поле",
+      "speedLimit": 3,
+      "open": true
+    },
+    {
+      "id": "Переправа",
+      "length": 40,
+      "terrain": "Переправа",
+      "speedLimit": 2
+    },
+    {
+      "id": "Окраина",
+      "length": 120,
+      "terrain": "Село",
+      "speedLimit": 2,
+      "district": "Село"
+    },
+    {
+      "id": "Площадь",
+      "length": 300,
+      "terrain": "Село",
+      "speedLimit": 2,
+      "district": "Село"
+    },
+    {
+      "id": "Дальний край",
+      "length": 160,
+      "terrain": "Село",
+      "speedLimit": 2,
+      "district": "Село"
+    },
+    {
+      "id": "Тыл",
+      "length": 100,
+      "terrain": "Село",
+      "speedLimit": 2,
+      "rearOf": "Север"
+    }
+  ],
+  "links": [
+    {
+      "from": "Лес",
+      "to": "Окраина",
+      "access": "observe"
+    },
+    {
+      "from": "Поле",
+      "to": "Переправа",
+      "access": "direct",
+      "requires": "Мост"
+    },
+    {
+      "from": "Переправа",
+      "to": "Окраина",
+      "access": "direct"
+    },
+    {
+      "from": "Окраина",
+      "to": "Площадь"
+    },
+    {
+      "from": "Площадь",
+      "to": "Дальний край"
+    },
+    {
+      "from": "Дальний край",
+      "to": "Тыл"
+    }
+  ],
+  "groups": [
+    {
+      "id": "Север · 1.1",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-1a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-1b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-1c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 1.2",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-2a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-2b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-2c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 1.3",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-3a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-3b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-3c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 2.1",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Площадь",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-4a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-4b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-4c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 2.2",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Площадь",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-5a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-5b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-5c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 2.3",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Площадь",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-6a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-6b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-6c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 3.1",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Дальний край",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-7a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-7b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-7c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 3.2",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Дальний край",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-8a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-8b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-8c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Север · 3.3",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Дальний край",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-9a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "N-9b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "N-9c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Танковая рота Север",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-tank",
+          "model": "Танк",
+          "count": 9
+        }
+      ]
+    },
+    {
+      "id": "Управление Север",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Тыл",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-cmd",
+          "model": "Офицер",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "id": "Службы Север",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-serv0",
+          "model": "Медик",
+          "count": 2
+        },
+        {
+          "prefix": "N-serv1",
+          "model": "Механик",
+          "count": 2
+        },
+        {
+          "prefix": "N-serv2",
+          "model": "Инженер",
+          "count": 2
+        },
+        {
+          "prefix": "N-serv3",
+          "model": "Снабжение",
+          "count": 2
+        },
+        {
+          "prefix": "N-serv4",
+          "model": "Эвакуация",
+          "count": 2
+        },
+        {
+          "prefix": "N-serv5",
+          "model": "Тягач",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "Лётчики",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-pilot",
+          "model": "Экипаж",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "Десант",
+      "side": "Север",
+      "player": "Игрок 1",
+      "detachment": "Батальон Север",
+      "point": "Окраина",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "N-drop",
+          "model": "Специалист",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "id": "Юг · 1.1",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-1a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-1b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-1c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 1.2",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-2a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-2b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-2c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 1.3",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-3a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-3b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-3c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 2.1",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Поле",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-4a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-4b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-4c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 2.2",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Поле",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-5a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-5b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-5c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 2.3",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Поле",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-6a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-6b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-6c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 3.1",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-7a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-7b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-7c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 3.2",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-8a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-8b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-8c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Юг · 3.3",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-9a",
+          "model": "Пехота",
+          "count": 31
+        },
+        {
+          "prefix": "S-9b",
+          "model": "Специалист",
+          "count": 5
+        },
+        {
+          "prefix": "S-9c",
+          "model": "Офицер",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "Танковая рота Юг",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-tank",
+          "model": "Танк",
+          "count": 9
+        }
+      ]
+    },
+    {
+      "id": "Управление Юг",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Лес",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-cmd",
+          "model": "Офицер",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "id": "Службы Юг",
+      "side": "Юг",
+      "player": "Игрок 2",
+      "detachment": "Батальон Юг",
+      "point": "Поле",
+      "meter": 0,
+      "units": [
+        {
+          "prefix": "S-serv0",
+          "model": "Медик",
+          "count": 2
+        },
+        {
+          "prefix": "S-serv1",
+          "model": "Механик",
+          "count": 2
+        },
+        {
+          "prefix": "S-serv2",
+          "model": "Инженер",
+          "count": 2
+        },
+        {
+          "prefix": "S-serv3",
+          "model": "Снабжение",
+          "count": 2
+        },
+        {
+          "prefix": "S-serv4",
+          "model": "Эвакуация",
+          "count": 2
+        },
+        {
+          "prefix": "S-serv5",
+          "model": "Тягач",
+          "count": 2
+        }
+      ]
+    }
+  ],
+  "orders": [
+    {
+      "target": "Север",
+      "mission": "hold",
+      "text": "Удерживать деревню"
+    },
+    {
+      "target": "Управление Север",
+      "mission": "reserve"
+    },
+    {
+      "target": "Службы Север",
+      "mission": "reserve"
+    },
+    {
+      "target": "Юг",
+      "mission": "occupy",
+      "route": [
+        "Окраина"
+      ],
+      "after": "Серия",
+      "text": "Занять деревню"
+    },
+    {
+      "target": "Юг · 2.1",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Переправа",
+        "Окраина",
+        "Площадь"
+      ]
+    },
+    {
+      "target": "Юг · 2.2",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Переправа",
+        "Окраина",
+        "Площадь"
+      ]
+    },
+    {
+      "target": "Юг · 2.3",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Переправа",
+        "Окраина",
+        "Площадь"
+      ]
+    },
+    {
+      "target": "Юг · 3.1",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Окраина",
+        "Площадь",
+        "Дальний край"
+      ]
+    },
+    {
+      "target": "Юг · 3.2",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Окраина",
+        "Площадь",
+        "Дальний край"
+      ]
+    },
+    {
+      "target": "Юг · 3.3",
+      "mission": "occupy",
+      "after": "Серия",
+      "route": [
+        "Окраина",
+        "Площадь",
+        "Дальний край"
+      ]
+    },
+    {
+      "target": "Управление Юг",
+      "mission": "reserve"
+    },
+    {
+      "target": "Службы Юг",
+      "mission": "reserve"
+    }
+  ],
+  "objectives": [
+    {
+      "id": "Занять деревню",
+      "side": "Юг",
+      "goal": "control",
+      "points": [
+        "Окраина",
+        "Площадь",
+        "Дальний край"
+      ]
+    },
+    {
+      "id": "Удержать площадь",
+      "side": "Север",
+      "goal": "hold",
+      "points": [
+        "Площадь"
+      ]
+    }
+  ],
+  "barrages": [
+    {
+      "id": "Серия",
+      "side": "Юг",
+      "point": "Окраина",
+      "profile": "Поддержка",
+      "count": 3,
+      "atSeconds": 20
+    }
+  ],
+  "flights": [
+    {
+      "id": "Рейс",
+      "side": "Север",
+      "point": "Окраина",
+      "crew": "Лётчики",
+      "aircraft": "Транспорт",
+      "passengers": "Десант",
+      "atSeconds": 520
+    }
+  ],
+  "depots": [
+    {
+      "id": "Склад Север",
+      "point": "Окраина",
+      "side": "Север",
+      "meter": 0,
+      "ammoType": "A",
+      "amount": 100
+    },
+    {
+      "id": "Склад Юг",
+      "point": "Лес",
+      "side": "Юг",
+      "meter": 0,
+      "ammoType": "A",
+      "amount": 100
+    }
+  ],
+  "works": [
+    {
+      "id": "Мост",
+      "engineer": "S-serv2-0001",
+      "atSeconds": 5,
+      "durationSeconds": 120
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MP.Application;
+using MP.Domain;
+using MP.Engine;
+
+namespace MP.Infrastructure;
+
+public sealed partial class Workspace
+{
+    private sealed record Manifest(int Format, bool Draft, RunInfo[] Runs, long[] Ledger);
+
+    private void Checkpoint(Archive db)
+    {
+        string path = Directory.CreateDirectory(Path.Combine(root, "Backups")).FullName;
+        WriteBackup(db, Path.Combine(path, $"MP-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.zip"));
+    }
+
+    public void Backup(string zipPath)
+    {
+        using var db = OpenArchive();
+        using var tx = db.Database.BeginTransaction();
+        WriteBackup(db, Path.GetFullPath(zipPath));
+        tx.Commit();
+    }
+
+    private static void WriteBackup(Archive db, string path)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Для архива проекта укажите файл ZIP.");
+        string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var zip = ZipFile.Open(staging, ZipArchiveMode.Create))
+            {
+                static void Add(ZipArchive zip, string name, string json)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(name, CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+                    writer.Write(json);
+                }
+                var draft = Read<Scenario>(db, "draft");
+                var manifest = new Manifest(1, draft != null, [.. db.List()], Ledger(db));
+                Add(zip, "manifest.json", Files.Write(manifest));
+                if (draft != null) Add(zip, "draft.json", Files.Write(draft));
+                foreach (var run in manifest.Runs)
+                    Add(zip, $"runs/{run.Id}.json", Files.Write(db.Get(run.Id)));
+            }
+            File.Move(staging, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(staging)) File.Delete(staging);
+        }
+    }
+
+    public string Inspect(string zipPath)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        var manifest = Validate(zip);
+        return $"Вариантов боёв — {manifest.Runs.Length}, выбрано — {manifest.Runs.Count(r => r.Selected)}, " +
+               $"перенесено в карточки — {manifest.Ledger.Length}. Черновик — {(manifest.Draft ? "есть" : "нет")}.";
+    }
+
+    public void Restore(string zipPath)
+    {
+        // Не извлекаем файлы из ZIP в каталог проекта. Считываем только данные
+        // фиксированной схемы и пересобираем базу в единой транзакции.
+        using var zip = ZipFile.OpenRead(zipPath);
+        var manifest = Validate(zip);
+        using var db = OpenArchive();
+        using var tx = db.Database.BeginTransaction();
+        Checkpoint(db);
+        db.ClearForRestore();
+        if (manifest.Draft) Save(db, "draft", Get<Scenario>(zip, "draft.json"));
+        foreach (var run in manifest.Runs)
+        {
+            db.RestoreVariant(run.Id, Get<RunRecord>(zip, $"runs/{run.Id}.json"));
+            if (run.Selected) db.SelectInTransaction(run.Id);
+        }
+        Save(db, "ledger", manifest.Ledger);
+        tx.Commit();
+    }
+
+    private static T Get<T>(ZipArchive zip, string name) where T : class
+    {
+        var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"В проекте отсутствует {name}.");
+        try
+        {
+            using var reader = new StreamReader(entry.Open(), new UTF8Encoding(false, true));
+            return Files.Read<T>(reader.ReadToEnd());
+        }
+        catch (JsonException ex) { throw new InvalidDataException($"Некорректные данные {name}.", ex); }
+    }
+
+    private static Manifest Validate(ZipArchive zip)
+    {
+        const long maxEntry = 256L * 1024 * 1024;
+        if (zip.Entries.Any(e => e.Length > maxEntry) ||
+            zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count() != zip.Entries.Count)
+            throw new InvalidDataException("Слишком крупная запись или повтор файла в архиве.");
+        var manifest = Get<Manifest>(zip, "manifest.json");
+        if (manifest.Format != 1 || zip.Entries.Count != 1 + (manifest.Draft ? 1 : 0) + manifest.Runs.Length)
+            throw new InvalidDataException("Неизвестный формат или состав архива MP.");
+        if (manifest.Draft) CheckScenario(Get<Scenario>(zip, "draft.json"));
+        var selected = new HashSet<string>();
+        var indexed = new Dictionary<long, string>();
+        foreach (var run in manifest.Runs)
+        {
+            if (run == null || run.Id <= 0 || !indexed.TryAdd(run.Id, run.Battle) ||
+                run.Selected && !selected.Add(run.Battle))
+                throw new InvalidDataException("Некорректный список вариантов.");
+            var saved = Get<RunRecord>(zip, $"runs/{run.Id}.json");
+            CheckScenario(saved.Scenario, validateRules: saved.EngineVersion == Battle.Version);
+            if (run.Battle != saved.Report.Battle || run.Battle != saved.Scenario.Id ||
+                run.Seed != saved.Report.Seed || run.Seed != saved.Scenario.Seed ||
+                run.TimeMs != saved.Report.TimeMs || saved.Report.TimeMs < 0 ||
+                saved.Report.TimeMs > saved.Scenario.LimitSeconds * 1000L ||
+                saved.Report.Sides.Any(s => s == null) || saved.Report.Points.Any(p => p == null) ||
+                saved.Report.Objectives.Any(g => g == null) || saved.Report.Items?.Any(i => i == null) == true ||
+                saved.Report.Units.Any(u => u == null || u.Ammo < 0 || u.Spent < 0) ||
+                saved.Report.Units.Select(u => u.Id).Distinct().Count() != saved.Report.Units.Length ||
+                saved.Report.Journal.Any(e => e == null || e.TimeMs < 0 || e.TimeMs > run.TimeMs))
+                throw new InvalidDataException($"Отчёт №{run.Id} расходится с описанием варианта.");
+        }
+        var posted = new HashSet<string>();
+        foreach (long id in manifest.Ledger)
+            if (!indexed.TryGetValue(id, out var battle) || !posted.Add(battle))
+                throw new InvalidDataException("Некорректная последовательность переноса в карточки.");
+        return manifest;
+    }
+
+    private static void CheckScenario(Scenario scenario, bool validateRules = true)
+    {
+        if (scenario.Groups.Any(g => g == null || g.Units.Any(b => b == null)) ||
+            scenario.Rules.Models.Any(m => m == null) || scenario.Points.Any(p => p == null) ||
+            scenario.Links.Any(l => l == null) || scenario.Orders.Any(o => o == null) ||
+            scenario.Objectives.Any(o => o == null) || scenario.Format != 1 ||
+            scenario.Transfers?.Any(t => t == null) == true || scenario.Overrides?.Any(o => o == null) == true ||
+            scenario.Rules.Catalogue?.Any(g => g == null) == true || scenario.Rules.Support?.Any(s => s == null) == true ||
+            scenario.Rules.Districts?.Any(d => d == null) == true || scenario.Decisions?.Any(d => d == null) == true ||
+            scenario.Barrages?.Any(b => b == null) == true || scenario.Flights?.Any(f => f == null) == true ||
+            scenario.Works?.Any(w => w == null) == true || scenario.Depots?.Any(d => d == null) == true)
+            throw new InvalidDataException("Повреждён состав сценария.");
+        if (!validateRules) return;
+        try { _ = new Battle(scenario); }
+        catch (ArgumentException ex) { throw new InvalidDataException($"Сценарий «{scenario.Id}» не прошёл проверку.", ex); }
+    }
+}
