@@ -15,6 +15,15 @@ internal sealed partial class MainWindow
             if (current!=id) throw new InvalidOperationException("Не удалось открыть "+id);
         }
         Capture("welcome",true);
+        void CaptureDialog(string name,FrameworkElement child)
+        {
+            var surface=new Border { Background=ColorOf(Paper),Child=child };
+            App.Render(surface,Path.Combine(directory,name+".png"),1160,750);
+            App.Render(surface,Path.Combine(directory,name+"-small.png"),860,540);
+        }
+        CaptureDialog("designer",DesignerPanel(new Window(),0));
+        CaptureDialog("scenario-layout",MapEditorPanel(new Window()));
+        CaptureDialog("rule-studio",RuleStudioPanel(new Window()).Gap(22,18,22,18));
         var form = CreateBattleForm(new Window(),data.Templates["Две дороги"]);
         App.Render(new Border { Background=ColorOf(Paper),Child=form },Path.Combine(directory,"new.png"),685,392);
         VerifyForcePicker();
@@ -74,6 +83,11 @@ internal sealed partial class MainWindow
             }
             if (key=="groups")
             {
+                editor!.Views.SelectedIndex=1;
+                Capture("groups-table",true);
+                editor.Views.SelectedIndex=2;
+                Capture("groups-cards",true);
+                editor.Views.SelectedIndex=0;
                 foreach (var section in new[]{"models","gear","personal","transfer"})
                 {
                     Go(section);
@@ -91,17 +105,34 @@ internal sealed partial class MainWindow
         if (original!=Files.Write(data.Draft)) throw new InvalidOperationException("Подготовка изменила исходный сценарий.");
         data.Resume(true,false,default);
         if (data.Active==null) throw new InvalidOperationException("Нет паузы");
+        data.KeepPause();
+        var recovered=new Session(directory);
+        if (!recovered.RestorePause() || Files.Write(recovered.Last)!=Files.Write(data.Last))
+            throw new InvalidOperationException("Пауза не восстановилась.");
+        ResetReportFilters();
         Go("report");
         ShowPage("project");
-        if (current!="report" || data.Active==null || nav["archive"].IsEnabled)
+        if (current!="report" || data.Active==null || rail.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("На паузе открыт экран замены данных.");
+        bool originalLight=Theme.Light;
+        Theme.SetLight(false);
         Capture("paused",true);
+        Theme.SetLight(true);
+        Capture("paused-light",true);
+        Theme.SetLight(originalLight);
         Go("journal");
         Go("report");
         data.Resume(false,false,default);
         Files.Replay(data.Result!);
         Go("report");
         VerifyReportNavigation();
+        using (var db=data.Store.OpenArchive())
+        {
+            var runs=db.List().ToArray();
+            var stats=BattleStatistics.FromSelected(runs.Select(r=>db.Get(r.Id)));
+            App.Render(new Border { Background=ColorOf(Paper),Child=StatisticsPanel(new Window(),runs,stats) },
+                Path.Combine(directory,"statistics.png"),1000,605);
+        }
         ResetReportFilters();
         foreach (var name in new[] {"report","journal","archive","project","home"})
         {
@@ -130,6 +161,14 @@ internal sealed partial class MainWindow
         if (!data.Result!.Report.Journal.Any(e=>e.Event=="order" && e.TimeMs==1000 && e.Subject==target))
             throw new InvalidOperationException("Вмешательство ГМа не зарегистрировано.");
         Files.Replay(data.Result);
+        using (var db=data.Store.OpenArchive())
+        {
+            var ids=db.List().Select(r=>r.Id).Take(2).ToArray();
+            var comparison=VariantComparison.Load(db,ids);
+            if (comparison.Runs.Length!=2) throw new InvalidOperationException("Не загружены варианты для сравнения.");
+            CaptureDialog("comparison",ComparisonPanel(new Window(),comparison));
+            CaptureDialog("roster",Roster(data.Result.Report.Units));
+        }
         Go("scenarios");
         OpenObject(Objects().Single(x=>x.Section=="scenarios" && x.Title=="Две дороги"));
         if (current!="review" || data.Draft.Id!="Две дороги" || data.Store.OtherScenarios().Length!=1)

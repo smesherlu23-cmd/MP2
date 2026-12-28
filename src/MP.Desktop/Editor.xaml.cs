@@ -63,6 +63,8 @@ public sealed partial class Editor : UserControl
 
     internal event Action<string>? SectionNavigated;
     internal event Action? RecordSelected;
+    internal event Action<int>? ModelDesignerRequested;
+    internal event Action? RuleStudioRequested;
     internal string SectionKey => page.Key;
     internal int SelectedIndex => selected;
 
@@ -239,8 +241,8 @@ public sealed partial class Editor : UserControl
                 UpdateLinks(oldId, newId);
             }
             if (before is Formation f && after is Formation g &&
-                (f.Player != g.Player || f.Detachment != g.Detachment || !f.Units.SequenceEqual(g.Units)))
-                rebuildTree = true;
+                (f with { Units = g.Units } != g || !f.Units.SequenceEqual(g.Units)))
+                rebuildGroups = true;
             page.Rows[selected] = after;
             Feedback.Visibility = Visibility.Collapsed;
             return true;
@@ -324,7 +326,7 @@ public sealed partial class Editor : UserControl
         var old = Entries.Items.Cast<Row>().FirstOrDefault(x => x.Index == selected);
         if (Commit())
         {
-            if (old == null || Describe(old.Index, page.Rows[old.Index]) == old && !rebuildTree) ShowRow();
+            if (old == null || Describe(old.Index, page.Rows[old.Index]) == old && !rebuildGroups) ShowRow();
             else RefreshRows(row.Index);
             if (page.Key is "models" or "groups") RecordSelected?.Invoke();
         }
@@ -332,6 +334,7 @@ public sealed partial class Editor : UserControl
         {
             switching = true;
             Entries.SelectedItem = Entries.Items.Cast<Row>().FirstOrDefault(x => x.Index == selected);
+            MarkSelected();
             switching = false;
         }
     }
@@ -474,6 +477,7 @@ public sealed partial class Editor : UserControl
                     throw new InvalidOperationException($"Форма «{target.Title}», строка {i + 1} изменила исходные данные.");
             }
         }
+        VerifyGroupViews();
         if (Files.Write(initial) != Files.Write(Draft()))
             throw new InvalidOperationException("Сценарий изменился при переходе между формами.");
         OpenPage(current);

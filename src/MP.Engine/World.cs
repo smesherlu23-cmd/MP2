@@ -7,6 +7,8 @@ internal sealed record Edge(Access Access, long Exit, long Entrance);
 internal sealed partial class World
 {
     internal Scenario Input { get; }
+    internal string EngineVersion { get; }
+    internal bool Legacy => EngineVersion == Battle.LegacyVersion;
     internal RuleSet Rules => Input.Rules;
     internal readonly Dictionary<string, Point> Points;
     internal readonly Dictionary<(string, string), Edge> Edges = [];
@@ -36,8 +38,9 @@ internal sealed partial class World
         return map;
     }
 
-    internal World(Scenario input)
+    internal World(Scenario input, string engineVersion)
     {
+        EngineVersion = engineVersion;
         Input = input;
         Require(!string.IsNullOrWhiteSpace(input.Id) && input.Format == 1 && input.LimitSeconds > 0,
             "Проверьте название боя, версию формата и время.");

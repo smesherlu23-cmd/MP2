@@ -14,6 +14,7 @@ internal sealed partial class MainWindow
         "complete"=>"Завершено","pending"=>"Ожидается","active"=>"Идёт","aborted"=>"Прервано","lost"=>"Потеря",
         "delayed"=>"Задержка","cancelled"=>"Отмена","enter"=>"Вход","leave"=>"Выход","collapse"=>"Обрушение",
         "air-defence"=>"ПВО","land"=>"Высадка","decision"=>"Решение ГМа","dropped"=>"Оставлено","reached"=>"На месте",
+        "onboard-check"=>"Проверка на борту","flight-crew"=>"Состояние экипажа",
         "service-stop"=>"Работа прервана","house-damaged"=>"Повреждение дома","undelivered"=>"Приказ не доставлен",
         "no-radio"=>"Нет связи","supply-request"=>"Запрос снабжения","supply-start"=>"Выдача начата","supply-cancel"=>"Выдача прервана",
         "repair-request"=>"Запрос ремонта","crew-evacuated"=>"Эвакуация экипажа","pickup-start"=>"Подбор",
@@ -110,7 +111,9 @@ internal sealed partial class MainWindow
         {
             string face=c.Face==null?"":$"   ·   Грань {c.Face}   ·   Влияние {c.Influence:+0.##;-0.##;0}%";
             info.Children.Add(Wrap($"База {c.Base}%   ·   Поправки {c.Adjustment:+0;-0;0} п. п.{face}"));
-            info.Children.Add(Wrap($"Шанс {c.Chance:0.####}%   ·   Выпало {c.Sample:0.####}   ·   {(c.Success?"Успех":"Неудача")}"));
+            string result = e.Event == "onboard-check" ? (c.Success ? "Ранение" : "Без ранения")
+                : c.Success ? "Успех" : "Неудача";
+            info.Children.Add(Wrap($"Шанс {c.Chance:0.####}%   ·   Выпало {c.Sample:0.####}   ·   {result}"));
         }
         return info;
     }
@@ -163,7 +166,14 @@ internal sealed partial class MainWindow
                 if (grid.SelectedItem is not JournalLine row) { details.Content=null; return; }
                 var info = Scroll(EventDetails(row._entry));
                 info.MaxHeight=120;
-                details.Content=PanelOf(info,11).Gap(0,10);
+                FrameworkElement view=info;
+                if (data.Result!=null)
+                {
+                    var jump=Btn("На схему в этот момент",()=>OpenReplay(row._entry));
+                    jump.ToolTip="Перейти к моменту события в повторе";
+                    view=Split(info,jump.Gap(8));
+                }
+                details.Content=PanelOf(view,11).Gap(0,10);
             };
             list.Content=grid;
             grid.SelectedItem=focus==null ? rows[0] : rows.FirstOrDefault(r=>r._entry==focus) ?? rows[0];
@@ -193,7 +203,13 @@ internal sealed partial class MainWindow
         RenderModes();
         Fill();
         var subtitle = ReportLabel($"{report.Battle}   ·   {Time(report.TimeMs)}");
-        var back = Btn(data.Active == null ? "К итогам" : "К ходу боя",()=>ShowPage("report"),false,"\uE72B");
+        if (journalScope is { } scope)
+        {
+            subtitle.Text=$"{scope.Title}   ·   {scope.Detail}";
+            subtitle.ToolTip=subtitle.Text;
+            search.TextChanged+=(_,_)=>subtitle.ToolTip=subtitle.Text=$"{report.Battle}   ·   {Time(report.TimeMs)}";
+        }
+        var back = Btn(IsReplay ? "К повтору" : data.Active == null ? "К итогам" : "К ходу боя",()=>ShowPage("report"),false,"\uE72B");
         back.VerticalAlignment=VerticalAlignment.Center;
         var topBar=Stack(Split(Stack(Label("Журнал событий",22,Ink,true),subtitle.Gap(0,3)),back),
             Split(ReportSearchBox(dock,search,"Номер, группа или точка").Gap(0,0,14),
@@ -211,6 +227,7 @@ internal sealed partial class MainWindow
 
     internal void VerifyReportNavigation()
     {
+        VerifyReplayViewing();
         var report = data.Result!.Report;
         var unit = report.Units.First(u=>report.Journal.Any(e=>e.Subject==u.Id || e.Target==u.Id));
         SelectReportView(1,unit.Id);

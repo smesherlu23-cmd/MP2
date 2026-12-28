@@ -4,13 +4,29 @@ namespace MP.Engine;
 
 internal sealed record Sight(Unit Observer, Unit[] Visible);
 
-internal sealed class Observation(World world)
+internal sealed class Observation(World world, Encounters encounters)
 {
     internal long Next { get; private set; }
     internal readonly List<ObservationResult> History = [];
     private readonly Queue<(long Due, string Group, string Point, long Seen)> messages = [];
     internal long NextReport => messages.TryPeek(out var m) ? m.Due : long.MaxValue;
     private readonly Dictionary<(string Side, string Point), int> focus = [];
+    private readonly Dictionary<(string Side, string Point), (long Start, long Last)> watches = [];
+
+    private static int GearBonus(Unit u) =>
+        u.EquipmentBroken || u.Dropped ? 0 : u.Gear?.ObservationBonus ?? 0;
+
+    // Учитываем время непрерывного обзора со стороны, даже при смене наблюдателя.
+    private int WatchBonus(string side, string point)
+    {
+        var rules = world.Rules;
+        var key = (side, point);
+        long start = watches.TryGetValue(key, out var watch) &&
+            watch.Last + rules.IntervalSeconds * 1000L == world.Now ? watch.Start : world.Now;
+        watches[key] = (start, world.Now);
+        long duration = rules.WatchSeconds * 1000L;
+        return (int)(Math.Min(world.Now - start, duration) * rules.WatchBonus / duration);
+    }
 
     internal List<Sight> Scan()
     {
@@ -53,6 +69,11 @@ internal sealed class Observation(World world)
         {
             string other = side == world.Sides[0] ? world.Sides[1] : world.Sides[0];
             Unit[] visible = candidates[(other, point)].ToArray();
+            if (!world.Legacy && visible.Any(u => u.House != null) && !watching.Any(u => u.Model.Kind == Kind.Vehicle))
+            {
+                var houses = watching.Select(u => u.House).ToHashSet();
+                visible = visible.Where(u => u.House == null || houses.Contains(u.House)).ToArray();
+            }
             if (visible.Length == 0)
             {
                 History.Add(new(world.Now,side,point,watching.Select(u=>u.Id).ToArray(),[],false,null));
@@ -69,12 +90,38 @@ internal sealed class Observation(World world)
             }
             int moving = visible.Count(u => u.Speed > 0);
             bool obvious = terrain.Open && moving >= rules.LargeGroup;
-            int bonus = terrain.Visibility + rules.Conditions + rules.Weather + rules.Light + watching.Max(u => u.Training) +
-                (moving > 0 ? rules.MovingBonus : 0);
+            int movement = moving > 0 ? rules.MovingBonus : 0;
+            int bonus = terrain.Visibility + rules.Conditions + rules.Weather + rules.Light + movement;
+            int? face = null;
+            string detail = obvious ? "obvious" : "check";
+            if (world.Legacy) bonus += watching.Max(u => u.Training);
+            else
+            {
+                // Один наблюдатель даёт и подготовку, и оснащение. Порядок при равенстве
+                // устойчив, так как World.Actors отсортирован по постоянным номерам.
+                IEnumerable<Unit> eligible = watching;
+                if (visible.All(u => u.House != null))
+                {
+                    var rooms = visible.Select(u => u.House).ToHashSet();
+                    eligible = watching.Where(u => u.Model.Kind == Kind.Vehicle || rooms.Contains(u.House));
+                }
+                var best = eligible.MaxBy(u => u.Training + GearBonus(u))!;
+                int gear = GearBonus(best);
+                int count = visible.Length >= rules.LargeGroup ? rules.VisibleBonus :
+                    (visible.Length - 1) * rules.VisibleBonus / (rules.LargeGroup - 1);
+                int duration = WatchBonus(side, point);
+                bonus += best.Training + gear + count + duration;
+                face = encounters.Face(encounters.Location(best, visible[0]), side);
+                if (!obvious)
+                    detail = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                        $"Наблюдатель {best.Id} · подготовка {best.Training} · комплект {gear} · численность {count} · " +
+                        $"время {duration} · движение {movement} · местность {terrain.Visibility} · погода {rules.Weather} · " +
+                        $"свет {rules.Light} · условия {rules.Conditions} п. п.");
+            }
             var check = obvious ? null : Chance.Test(rules, rules.Observation, bonus,
-                Chance.Key(world.Input.Seed, world.Now, "see", side, point));
+                Chance.Key(world.Input.Seed, world.Now, "see", side, point), face);
             world.Log.Add(new(world.Now, "observation", side, other, point,
-                obvious ? "obvious" : "check", visible.Length, check));
+                detail, visible.Length, check));
             if (check is { Success: false })
             {
                 History.Add(new(world.Now,side,point,watching.Select(u=>u.Id).ToArray(),[],false,check));

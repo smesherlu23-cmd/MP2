@@ -13,13 +13,15 @@ internal sealed partial class MainWindow
 
     private void ResetReportFilters()
     {
+        LeaveReplayView("archive");
         if (data.Active!=null && current=="report")
         {
             // Сохраняем выбранный раздел и фильтры при одном или нескольких шагах.
             inspectorSelection=null;
             return;
         }
-        reportTab = data.Active == null ? -1 : 0;
+        boardPoint = null;
+        reportTab = data.Active == null ? -1 : InitialView;
         lastReportTable = 0;
         ResetInspectorFilters();
         reportSearch = journalSearch = "";
@@ -86,14 +88,14 @@ internal sealed partial class MainWindow
 
     private void CopyReport(BattleReport report)
     {
-        var lines = new List<string> { $"{report.Battle} · {Time(report.TimeMs)} · {(data.Active != null ? "Пауза" : EndText(report))}" };
+        var lines = new List<string> { $"{report.Battle} · {Time(report.TimeMs)} · {(IsReplay ? "Повтор" : data.Active != null ? "Пауза" : EndText(report))}" };
         foreach (var side in report.Sides)
         {
             lines.Add("");
             lines.Add(side.Side);
             foreach (var (title,read) in Metrics) lines.Add($"{title} — {read(side):N0}");
             foreach (var goal in report.Objectives.Where(g=>g.Side==side.Side))
-                lines.Add($"{goal.Id} — {ProgressText(goal)} · {(data.Active!=null ? "В процессе" : ResultText(goal.Outcome))}");
+                lines.Add($"{goal.Id} — {ProgressText(goal)} · {(IsRunningReport ? "В процессе" : ResultText(goal.Outcome))}");
         }
         lines.Add("");
         lines.Add("Положение к моменту отчёта");
@@ -125,22 +127,36 @@ internal sealed partial class MainWindow
         string status;
         FrameworkElement? optional = null;
         Button? compactCopy = null;
-        if (data.Active != null)
+        if (IsReplay)
+        {
+            status=$"Повтор   ·   Вариант №{data.RunId}   ·   Только просмотр";
+            Add("К итогам",FinishReplay,"Выйти из просмотра и открыть сохранённый результат",false,"\uE72B");
+            Option("Скопировать сводку этого момента",()=>CopyReport(CurrentReport!));
+        }
+        else if (data.Active != null)
         {
             status = $"На паузе   ·   {Time(report.TimeMs)} из {Time(data.Draft.LimitSeconds * 1000L)}";
             var auto = PauseChoice();
             auto.ToolTip = "На каком событии остановить расчёт";
             auto.Width = 151;
             auto.Height = auto.MinHeight = 29;
-            Add("Ход",()=>Run(true),"Перейти к следующей отметке игрового времени",true,"\uE768");
+            Add("Шаг",()=>Run(true),"Перейти к следующей отметке игрового времени",true,"\uE768");
             var until = Add("До события",()=>Run(),"Продолжить до выбранного события или конца боя");
             until.IsEnabled = data.PauseEvent!=null;
             ToolTipService.SetShowOnDisabled(until,true);
             until.ToolTip="Выберите событие в списке автопаузы, чтобы перейти к нему";
             auto.SelectionChanged += (_,_) => until.IsEnabled = auto.SelectedIndex > 0;
-            Add("5",()=>Run(steps:5),"Рассчитать пять шагов",false,"\uE101");
+            Add("5 шагов",()=>Run(steps:5),"Рассчитать пять шагов",false,"\uE101");
             Add("До конца",()=>{ auto.SelectedIndex=0; Run(); },"Отключить автопаузу и продолжить расчёт");
             Add("Приказ ГМа",ChangeOrder,"Передать новый приказ");
+            Option("Сохранить проект с паузой…",()=>{ data.KeepPause(); Backup(); });
+            Option("Отменить расчёт…",()=>
+            {
+                if (!Confirm("Удалить паузу и вернуться к сценарию? Черновик останется. Результат в архив не попадёт.")) return;
+                data.CancelBattle();
+                ResetReportFilters();
+                ShowPage("review");
+            });
             Option("Завершить бой сейчас…",()=>
             {
                 if (Confirm($"Завершить бой на отметке {Time(report.TimeMs)} и сохранить результат в архив?"))
@@ -154,30 +170,40 @@ internal sealed partial class MainWindow
             using var db = data.Store.OpenArchive();
             bool chosen = db.List().Any(x=>x.Id==id && x.Selected);
             status = $"Вариант №{id}   ·   {Time(report.TimeMs)}   ·   {EndText(report)}" + (chosen ? "   ·   В статистике" : "");
-            Add("Переиграть",()=>
+            Add("Повтор",()=>OpenReplay(),"Просмотреть сохранённый бой с перемоткой",false,"\uE768");
+            Option("Сравнить варианты…",()=>CompareVariants(id));
+            Option("Переиграть с новыми бросками",()=>
             {
                 if (!ReplaceDraft(data.Source with { Seed = Random.Shared.Next(), Decisions = null })) return;
                 ResetReportFilters();
                 reportTab=0;
                 Run();
-            },"Новый вариант по тому же сценарию с другими бросками");
+            });
             compactCopy=Add("Скопировать отчёт",()=>CopyReport(report),"Скопировать сводку ГМа по обеим сторонам");
             Option("Скопировать отчёт",()=>CopyReport(report));
             var copyMenu=(MenuItem)options.Items[options.Items.Count-1];
             options.Opened+=(_,_)=>copyMenu.Visibility=compactCopy.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
-            if (!chosen) Add("Учесть в статистике",()=>ChooseVariant(id,false),"Выбрать вариант без изменения карточек");
-            Add("Записать в силы",()=>ChooseVariant(id,true),"Учесть в статистике и перенести в карточки после подтверждения",true);
+            if (!chosen) Add("Только статистика",()=>ChooseVariant(id,false),"Выбрать вариант без изменения карточек");
+            Add("Статистика и карточки",()=>ChooseVariant(id,true),"Учесть в статистике и перенести в карточки после подтверждения",true);
             Option("Изменить оценку задачи…",DecisionDialog,report.Objectives.Length>0);
             Option("Сохранить отчёт с журналом…",Export);
             Option("Варианты боя",()=>ShowPage("archive"));
         }
         if (data.Active!=null) Option("Скопировать отчёт",()=>CopyReport(report));
+        Option("Вид экрана боя…",BoardOptions);
         Option("Открыть полный журнал",()=>ViewEvents());
         var more = Add("⋯",()=>options.IsOpen=true,"Другие действия");
         options.PlacementTarget = more;
         more.ContextMenu = options;
         actions.Children.Add(journal.Gap(6));
-        var title = ReportLabel(report.Battle,20,Ink,true);
+        var title = ReportLabel(report.Battle,21,Ink,true);
+        title.MinWidth=0;
+        if (data.Active!=null)
+        {
+            var reason=report.Journal.LastOrDefault(e=>e.TimeMs==report.TimeMs && e.Event==data.PauseEvent);
+            if (reason!=null) status+=$"   ·   {Translate(reason.Event)}  {reason.Point}";
+            status+="   ·   Пауза сохранена";
+        }
         var meta = ReportLabel(status);
         var top = Split(title,actions);
         if (compactCopy!=null)
@@ -193,7 +219,7 @@ internal sealed partial class MainWindow
         ("Расход боезапаса",s=>s.Spent), ("Ожидают прибытия",s=>s.Pending)
     ];
 
-    private const string FirstTeam = "#7CBDFF", SecondTeam = "#FF9188";
+    private const string FirstTeam = Blue, SecondTeam = Coral;
 
     private FrameworkElement ReportOverview(BattleReport report)
     {
@@ -221,10 +247,10 @@ internal sealed partial class MainWindow
         if (report.Objectives.Length == 0) objectives.Children.Add(Label("Задачи не заданы",13,Muted).Gap(0,6));
         foreach (var goal in report.Objectives)
         {
-            var status = data.Active!=null ? "В процессе" : ResultText(goal.Outcome);
-            string color = data.Active!=null ? Muted : goal.Outcome switch
+            var status = IsRunningReport ? "В процессе" : ResultText(goal.Outcome);
+            string color = IsRunningReport ? Muted : goal.Outcome switch
             {
-                Outcome.Success => Teal, Outcome.Partial => Accent, Outcome.Failure => "#FF7592", _ => Blue
+                Outcome.Success => Teal, Outcome.Partial => Accent, Outcome.Failure => Danger, _ => Blue
             };
             var title = ReportLabel($"{goal.Side}   ·   {goal.Id}",14,Ink,true);
             var outcome = Label(status,13,color,true);
@@ -240,29 +266,54 @@ internal sealed partial class MainWindow
     private FrameworkElement Report(BattleReport report)
     {
         var root = new DockPanel();
-        var main = new DockPanel();
-        var tabs = Segments(["Силы", data.Active==null ? "Итоги" : "Оценка", "Графики"],
-            reportTab>=0 ? 0 : -reportTab, index=>
-            {
-                if (index==0 && reportTab>=0 || index>0 && reportTab==-index) return;
-                reportTab = index==0 ? lastReportTable : -index;
-                ShowPage("report");
-            });
-        DockPanel.SetDock(tabs,Dock.Top);
-        main.Children.Add(tabs.Gap(0,0,0,10));
-        main.Children.Add(reportTab switch
-        {
-            -1 => ReportOverview(report),
-            -2 => ReportCharts(report),
-            _ => ReportTables(report)
-        });
         var journal = Btn("Журнал",()=>toggleBattleJournal?.Invoke(),false,"\uE8A5");
         journal.Padding = new Thickness(9,5,9,5);
         var header = ReportHeading(report,journal).Gap(0,0,0,13);
         DockPanel.SetDock(header,Dock.Top);
         root.Children.Add(header);
-        root.Children.Add(WithJournal(main,report,journal));
+        if (IsReplay && playback is {} active)
+        {
+            var body = new Border();
+            body.PreviewMouseDown+=(_,_)=>active.Pause?.Invoke();
+            header.PreviewMouseDown+=(_,_)=>active.Pause?.Invoke();
+            body.PreviewKeyDown+=(_,_)=>active.Pause?.Invoke();
+            header.PreviewKeyDown+=(_,_)=>active.Pause?.Invoke();
+            void Display(BattleReport frame) => body.Child=ReportContent(frame,journal);
+            var strip=ReplayControls(active,Display).Gap(0,0,0,10);
+            DockPanel.SetDock(strip,Dock.Top);
+            root.Children.Add(strip);
+            root.Children.Add(body);
+            Display(report);
+        }
+        else root.Children.Add(ReportContent(report,journal));
         return root;
+    }
+
+    private FrameworkElement ReportContent(BattleReport report, Button journal)
+    {
+        var main = new DockPanel();
+        var views=new[] { -3, -1, 0, -2 };
+        var tabs = Segments(["Схема", IsRunningReport ? "Задачи" : "Итоги", "Таблицы", "Графики"],
+            Array.IndexOf(views,reportTab>=0?0:reportTab), index=>
+            {
+                int next=views[index]==0 ? lastReportTable : views[index];
+                if (reportTab==next) return;
+                reportTab=next;
+                ShowPage("report");
+            });
+        var locate=Btn("Участник",()=>LocateParticipant(report),false,"\uE721");
+        locate.ToolTip="Найти участника по имени или номеру  ·  Ctrl+G";
+        var switcher=Split(tabs,locate).Gap(0,0,0,10);
+        DockPanel.SetDock(switcher,Dock.Top);
+        main.Children.Add(switcher);
+        main.Children.Add(reportTab switch
+        {
+            -3 => BattleBoard(report),
+            -1 => ReportOverview(report),
+            -2 => ReportCharts(report),
+            _ => ReportTables(report)
+        });
+        return WithJournal(main,report,journal);
     }
 
     private FrameworkElement ReportTables(BattleReport report)

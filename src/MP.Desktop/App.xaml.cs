@@ -16,6 +16,7 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Theme.Initialize(Resources);
         bool test = e.Args is ["--check", _];
         string folder = test ? Path.GetFullPath(e.Args[1]) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MP");
@@ -27,10 +28,21 @@ public partial class App : System.Windows.Application
         }
         try
         {
+            // Не допускаем одновременной записи одного черновика двумя окнами.
+            if (!test)
+            {
+                try { sessionLock = File.Open(Path.Combine(folder, "session.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+                catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32)
+                {
+                    MessageBox.Show("Этот проект уже открыт в другом окне.", "MP");
+                    Shutdown(1);
+                    return;
+                }
+            }
             var window = new MainWindow(folder);
             if (!test) { window.Show(); return; }
             window.SmokeTest(folder);
-            File.WriteAllText(Path.Combine(folder, "ok.txt"), "MP " + Battle.Version);
+            File.WriteAllText(Path.Combine(folder, "ok.txt"), "MP " + typeof(App).Assembly.GetName().Version!.ToString(3) + " · Engine " + Battle.Version);
             Shutdown(0);
         }
         catch (Exception ex)
@@ -39,6 +51,14 @@ public partial class App : System.Windows.Application
             if (!test) MessageBox.Show(ex.GetBaseException().Message, "MP · Ошибка открытия проекта");
             Shutdown(1);
         }
+    }
+
+    private FileStream? sessionLock;
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        sessionLock?.Dispose();
+        base.OnExit(e);
     }
 
     internal static void Render(FrameworkElement element, string path, int width=1340, int height=870)

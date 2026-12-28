@@ -10,9 +10,11 @@ public sealed partial class Editor
     private double? inspectorShare;
     private TextBox? editorName;
     private bool ChartMode => page.Key == "groups" && Views.SelectedIndex == 0;
+    private bool TableMode => page.Key == "groups" && Views.SelectedIndex == 1;
+    private bool CardMode => page.Key == "groups" && Views.SelectedIndex == 2;
     private readonly Dictionary<int, Button> blocks = [];
     private readonly HashSet<(string Side, string? Player, string? Squad)> closedBranches = [];
-    private bool rebuildTree;
+    private bool rebuildGroups;
 
     private void ConfigurePanes()
     {
@@ -25,12 +27,12 @@ public sealed partial class Editor
         FormCard.Visibility = inspector ? Visibility.Visible : Visibility.Collapsed;
         FormCard.VerticalAlignment = solo ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         Properties.Background = ColorOf(inspector ? Selected : Surface2);
-        Properties.BorderBrush = ColorOf(inspector ? "#50677C" : Line);
+        Properties.BorderBrush = ColorOf(inspector ? Outline : Line);
         AutomationProperties.SetItemStatus(Properties, inspector ? "Открыты" : "Скрыты");
 
         // Ширина задаётся долей рабочей области, чтобы не потерять свойства при уменьшении окна.
         double share = inspectorShare ?? (forces ? .48 : .62);
-        RecordsColumn.MinWidth = solo ? 0 : forces ? 260 : 222;
+        RecordsColumn.MinWidth = solo ? 0 : forces ? 310 : 222;
         PropertiesColumn.MinWidth = !solo && inspector ? 378 : 0;
         RecordsColumn.Width = new GridLength(solo ? 0 : 1 - share, GridUnitType.Star);
         PropertiesColumn.Width = new GridLength(inspector ? share : 0, GridUnitType.Star);
@@ -72,6 +74,13 @@ public sealed partial class Editor
             block.Focus();
             block.BringIntoView();
         }
+        else if (TableMode && table?.SelectedItem is {} itemToFocus)
+        {
+            table.ScrollIntoView(itemToFocus);
+            table.Focus();
+            if (table.Columns.Count > 0) table.CurrentCell = new DataGridCellInfo(itemToFocus, table.Columns[0]);
+        }
+        else if (CardMode) gallery?.Reveal(selected, true);
         else if (Entries.SelectedItem != null)
         {
             Entries.ScrollIntoView(Entries.SelectedItem);
@@ -99,8 +108,9 @@ public sealed partial class Editor
         else if (selected < 0) return;
         else if (mod == ModifierKeys.Control && key == Key.D) AddRecord(true);
         else if (mod != ModifierKeys.None) return;
+        else if (key == Key.Enter && ForceTableHost.IsKeyboardFocusWithin) Guard(EditGroupRow);
         else if (key == Key.F2 || key == Key.Enter && Entries.IsKeyboardFocusWithin) BeginEdit();
-        else if (key == Key.Delete && (Entries.IsKeyboardFocusWithin || ChartScroll.IsKeyboardFocusWithin)) DeleteRecord();
+        else if (key == Key.Delete && (Entries.IsKeyboardFocusWithin || ChartScroll.IsKeyboardFocusWithin || ForceTableHost.IsKeyboardFocusWithin || ForceCardsHost.IsKeyboardFocusWithin)) DeleteRecord();
         else return;
         e.Handled = true;
     }
@@ -133,16 +143,18 @@ public sealed partial class Editor
         void Item(string title, string keys, Action run, bool danger = false)
         {
             var item = new MenuItem { Header = title, InputGestureText = keys };
-            if (danger) item.Foreground = ColorOf("#FF7593");
+            if (danger) item.Foreground = ColorOf(Danger);
             item.Click += (_, _) => Guard(run);
             menu.Items.Add(item);
         }
 
         if (selected >= 0)
         {
+            if (TableMode) Item("Изменить строку…", "Enter", EditGroupRow);
             Item(editorName == null ? "Изменить" : "Переименовать", "F2", BeginEdit);
             Item("Дублировать", "Ctrl+D", () => AddRecord(true));
             if (page.Key == "models") Item("Создать силы по шаблону", "", CreateGroup);
+            if (page.Key is "models" or "groups") Item("Конструктор шаблона…", "", ChooseModel);
             menu.Items.Add(new Separator());
         }
         Item("Добавить запись", "Insert", () => AddRecord());
@@ -168,7 +180,7 @@ public sealed partial class Editor
         else
         {
             switching = true;
-            Views.SelectedIndex = ChartScroll.Visibility == Visibility.Visible ? 0 : 1;
+            Views.SelectedItem = e.RemovedItems[0];
             switching = false;
         }
     }
@@ -177,19 +189,31 @@ public sealed partial class Editor
     {
         Chart.Children.Clear();
         blocks.Clear();
-        rebuildTree = false;
+        rebuildGroups = false;
         ChartScroll.Visibility = ChartMode ? Visibility.Visible : Visibility.Collapsed;
-        Entries.Visibility = ChartMode ? Visibility.Collapsed : Visibility.Visible;
-        if (!ChartMode) return;
+        ForceTableHost.Visibility = TableMode ? Visibility.Visible : Visibility.Collapsed;
+        ForceCardsHost.Visibility = CardMode ? Visibility.Visible : Visibility.Collapsed;
+        Entries.Visibility = page.Key == "groups" ? Visibility.Collapsed : Visibility.Visible;
+        NoGroups.Visibility = Visibility.Collapsed;
+        if (!CardMode) gallery?.Reset([]);
+        if (!TableMode && table != null) table.ItemsSource = null;
+        if (page.Key != "groups") return;
 
         var groups = Entries.Items.Cast<Row>().Select(row => (row.Index, Group: (Formation)page.Rows[row.Index])).ToArray();
         if (groups.Length == 0)
         {
-            Chart.Columns = 1;
-            Chart.Children.Add(Widgets.Label(page.Rows.Count == 0 ? "Сил пока нет" : "Совпадений нет", 13, Muted).Gap(8,10));
+            if (table != null) table.ItemsSource = null;
+            gallery?.Reset([]);
+            NoGroups.Text = page.Rows.Count == 0 ? "Сил пока нет" : "Совпадений нет";
+            NoGroups.Visibility = Visibility.Visible;
             return;
         }
         var models = Rows<Model>().ToDictionary(m => m.Id);
+        if (!ChartMode)
+        {
+            BuildFlatGroups(groups, models);
+            return;
+        }
         long Count(Formation group) => group.Units.Sum(b => (long)b.Count * (1L + (models.GetValueOrDefault(b.Model)?.CrewCount ?? 0)));
         var teams = groups.GroupBy(x => x.Group.Side).OrderBy(t => t.Key).ToArray();
         string first = page.Rows.Cast<Formation>().Select(g => g.Side).Min()!;
@@ -197,7 +221,7 @@ public sealed partial class Editor
         int target = (Entries.SelectedItem as Row)?.Index ?? -1;
         foreach (var team in teams)
         {
-            string teamColor = team.Key == first ? "#70A9F2" : "#EC807A";
+            string teamColor = team.Key == first ? Blue : Coral;
             var side = new StackPanel().Gap(3,0,3,7);
             Chart.Children.Add(side);
             var teamPanel = Branch(side, (team.Key,null,null), team.Key, team.Sum(x => Count(x.Group)),
@@ -229,7 +253,7 @@ public sealed partial class Editor
         var body = new StackPanel();
         var tree = new Border
         {
-            BorderBrush = ColorOf("#56565A"), BorderThickness = new Thickness(1,0,0,0),
+            BorderBrush = ColorOf(Outline), BorderThickness = new Thickness(1,0,0,0),
             Margin = new Thickness(6,0,0,0), Padding = new Thickness(5,0,0,0), Child = body
         };
         var arrow = Icon("", Muted, 10);
@@ -301,10 +325,16 @@ public sealed partial class Editor
     private void MarkSelected()
     {
         FromTemplate.Visibility = page.Key == "models" && selected >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        DesignerButton.Visibility = selected >= 0 && (page.Key is "groups" or "models" or "rules") ? Visibility.Visible : Visibility.Collapsed;
+        DesignerButton.Content = page.Key switch { "groups" => "Шаблоны группы…", "rules" => "Сравнить и настроить правила…", _ => "Конструктор шаблона" };
+        DesignerButton.ToolTip = page.Key=="rules" ? "Сравнить параметры и влияние граней кубика" : "Редактировать шаблон и его оснащение в конструкторе";
         if (page.Single) return;
         var menu = ActionMenu();
         Entries.ContextMenu = menu;
         ChartScroll.ContextMenu = menu;
+        ForceTableHost.ContextMenu = ForceCardsHost.ContextMenu = menu;
+        if (TableMode) { MarkTableRow(); return; }
+        if (CardMode) { gallery?.Reveal(selected); return; }
         if (!ChartMode)
         {
             if (Entries.SelectedItem != null) Entries.ScrollIntoView(Entries.SelectedItem);
@@ -313,8 +343,8 @@ public sealed partial class Editor
         foreach (var (index, block) in blocks)
         {
             bool active = index == selected;
-            block.Background = ColorOf(active ? "#463B2B" : Surface2);
-            block.BorderBrush = ColorOf(active ? Accent : "#505053");
+            block.Background = ColorOf(active ? Selected : Surface2);
+            block.BorderBrush = ColorOf(active ? Accent : Outline);
             AutomationProperties.SetItemStatus(block, active ? "Выбрано" : "");
             if (active) block.BringIntoView();
         }

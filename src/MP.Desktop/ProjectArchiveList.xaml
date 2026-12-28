@@ -21,13 +21,13 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Shape" Property="Background" Value="#343437"/>
+                                <Setter TargetName="Shape" Property="Background" Value="{DynamicResource MP.Line}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Shape" Property="Background" Value="#394554"/>
+                                <Setter TargetName="Shape" Property="Background" Value="{DynamicResource MP.Selected}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Shape" Property="BorderBrush" Value="#3D7FC4"/>
+                                <Setter TargetName="Shape" Property="BorderBrush" Value="{DynamicResource MP.Highlight}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -40,20 +40,20 @@
             <StackPanel>
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="{Binding Number}" FontSize="13"
-                               Foreground="#A8A8AD" Margin="10,1,0,0"/>
+                               Foreground="{DynamicResource MP.Muted}" Margin="10,1,0,0"/>
                     <TextBlock Text="{Binding Battle}" ToolTip="{Binding Battle}" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis" Foreground="#ECECEE" FontSize="15"/>
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MP.Ink}" FontSize="15"/>
                 </DockPanel>
                 <DockPanel Margin="0,4,0,0">
                     <TextBlock DockPanel.Dock="Right" x:Name="Choice" Text="Пробный"
-                               FontSize="12" Foreground="#A8A8AD" Margin="10,0,0,0"/>
-                    <TextBlock Text="{Binding Duration}" FontSize="13" Foreground="#A8A8AD"/>
+                               FontSize="12" Foreground="{DynamicResource MP.Muted}" Margin="10,0,0,0"/>
+                    <TextBlock Text="{Binding Duration}" FontSize="13" Foreground="{DynamicResource MP.Muted}"/>
                 </DockPanel>
             </StackPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Selected}" Value="True">
                     <Setter TargetName="Choice" Property="Text" Value="В статистике"/>
-                    <Setter TargetName="Choice" Property="Foreground" Value="#5BD17C"/>
+                    <Setter TargetName="Choice" Property="Foreground" Value="{DynamicResource MP.Teal}"/>
                     <Setter TargetName="Choice" Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
             </DataTemplate.Triggers>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MP2 · Интервью с ведущим</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf3ff;background:#0b1220;font:16px/1.53 "Segoe UI",system-ui,sans-serif}
+main{width:min(820px,94%);margin:38px auto 80px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b{color:#68e4d0}h1{font-size:clamp(28px,5vw,40px);line-height:1.13;margin:28px 0 15px;letter-spacing:-.03em}
+p,small,output{color:#adc0d5}p{margin:6px 0 16px}progress{width:100%;height:6px;accent-color:#68e4d0}
+fieldset,footer{margin:22px 0;border:1px solid #2a3a51;border-radius:16px;background:#131f30;padding:clamp(15px,4vw,27px);min-width:0}
+legend{float:left;display:block;font-size:19px;font-weight:650;width:100%;margin-bottom:14px;padding:0}
+legend+*{clear:both}.answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:9px}
+label{display:flex;align-items:center;gap:10px;border:1px solid #415772;background:#1a2a40;border-radius:10px;padding:13px;cursor:pointer}
+label:hover{border-color:#adc0d5}label:has(:checked){background:#163c3a;border-color:#68e4d0}input{width:18px;height:18px;flex:none;accent-color:#68e4d0}
+button,textarea{font:inherit;border:1px solid #415772;border-radius:9px;padding:10px 14px;color:inherit;background:#0b1220}
+button{cursor:pointer;font-weight:600}button:first-child{background:#68e4d0;color:#082a2c;border-color:transparent}
+textarea{width:100%;resize:vertical;min-height:84px;display:block;margin:12px 0 0}
+textarea::placeholder{color:#9baec5}small{display:block;margin-top:12px}summary{cursor:pointer;color:#88c8ff;margin-top:12px}
+:focus-visible{outline:3px solid #60baff;outline-offset:3px}aside{border-left:3px solid #68e4d0;padding-left:16px}
+#result{min-height:250px}output{display:block;margin-top:12px}h2{font-size:21px;margin:0 0 8px}
+</style>
+</head>
+<body>
+<main>
+<header><b>MP2 &nbsp;/&nbsp; Echelon Commander</b><span id="counter"></span></header>
+<progress id="progress" max="6" value="0" aria-label="Ответы на основные вопросы"></progress>
+<h1>Как вам удобнее вести бой?</h1>
+<p>Шесть вопросов о повседневной работе ведущего. Можно пропустить любой вопрос или написать свой вариант. Если есть возможность, вспомните конкретную партию.</p>
+<aside>Ответы остаются на вашем устройстве. В конце можно скачать текст или скопировать его в чат. До этого момента не закрывайте страницу.</aside>
+<noscript>Для выбора и сохранения ответов откройте файл в браузере с включённым JavaScript.</noscript>
+<form id="survey"></form>
+<fieldset>
+<legend>Что ещё стоит изменить?</legend>
+<textarea id="extra" aria-label="Свои предложения" placeholder="Например, недавно я пытался… Пришлось… Хотелось бы… Что из старого интерфейса важно оставить?" rows="4"></textarea>
+</fieldset>
+<footer>
+<h2>Ваши ответы</h2>
+<p>Проверьте текст перед отправкой. Файл можно сохранить даже с частью ответов.</p>
+<div class="row"><button id="save">Скачать ответы (.txt)</button><button id="copy">Скопировать текст</button></div>
+<output id="message" aria-live="polite"></output>
+<textarea id="result" aria-label="Итоговый текст интервью" readonly></textarea>
+</footer>
+</main>
+<script>
+const questions=[
+["Что сейчас отнимает больше всего времени?",["Поиск нужного раздела","Создание и правка больших отрядов","Разбор того, что произошло в бою","Чтение мелких таблиц и подписей"],"Можно отметить несколько. Если вспомните, укажите, где именно пришлось остановиться.","Убирать повторяющиеся списки. Открывать свойства выбранного объекта рядом с ним и сохранять место при возврате."],
+["С чего начинать работу после запуска?",["Последний сценарий","Рабочий стол с недавними боями и шаблонами","Обзор проекта со всеми отрядами и результатами"],"Представьте обычный запуск, когда незавершённого боя нет.","Показывать на старте открытый сценарий и результаты, которые ещё предстоит разобрать. При наличии паузы сразу восстанавливать её."],
+["Как удобнее подготовить стороны к бою?",["Дерево групп и свойства на одном экране","Пошаговая настройка с проверкой перед запуском","Таблица с одновременной правкой нескольких строк"],"Например, нужно перенести три взвода и назначить им одно время прибытия.","Дать быстрый переход к составу из сценария. Для нескольких групп показывать общую правку и список изменений перед сохранением."],
+["Что держать перед глазами на паузе?",["Схему точек, контроль и перемещения","Хронологию важных событий","Сравнение сторон и ход выполнения задач"],"Вспомните, что вы проверяете первым перед решением продолжить бой.","Освободить место для схемы и задач, а журнал оставить сбоку. По номеру участника сразу открывать его историю."],
+["Какое оформление лучше для длинной партии?",["Светлая и тёмная темы на выбор","Тёмное окно с заметными статусами","Светлое окно с плотными таблицами"],"Можно привести пример приложения, которое вам нравится, и объяснить почему.","Использовать один акцент для главного действия. Подписывать статусы словами, чтобы цвет не был единственной подсказкой."],
+["Как обычно устроено ваше рабочее место?",["Один монитор 1920 × 1080","Ноутбук 1366 × 768 или 1536 × 864","Монитор 2560 × 1440 и выше","Два монитора"],"Если знаете, укажите масштаб Windows. Для двух экранов напишите, что вынесли бы на второй.","На узком экране открывать журнал поверх основной области, на широком позволить менять его ширину."]
+];
+const by=id=>document.getElementById(id);
+questions.forEach(([title,choices,note,idea],i)=>{
+ const field=document.createElement("fieldset");
+ field.innerHTML='<legend><b>0'+(i+1)+'</b> &nbsp;'+title+'</legend><p>'+note+'</p><div class="answers"></div>';
+ choices.forEach(text=>{
+  const label=document.createElement("label"), input=document.createElement("input");
+  input.type=i===0?"checkbox":"radio";input.name="q"+i;input.value=text;
+  label.append(input,document.createTextNode(text));field.querySelector(".answers").append(label);
+ });
+ const comment=document.createElement("textarea");comment.id="note"+i;comment.rows=2;comment.placeholder="Свой вариант или пример";comment.setAttribute("aria-label","Комментарий к вопросу "+(i+1));
+ const hint=document.createElement("details");hint.innerHTML="<summary>Предложение для обсуждения</summary><small>"+idea+"</small>";
+ field.append(comment,hint);by("survey").append(field);
+});
+function update(){
+ let count=0;
+ const lines=questions.map(([question],i)=>{
+  const checked=[...document.querySelectorAll('input[name="q'+i+'"]:checked')].map(e=>e.value);
+  const note=by("note"+i).value.trim();
+  if(checked.length||note) count++;
+  return (i+1)+". "+question+"\n"+([checked.join(", "),note].filter(Boolean).join("\n")||"Пропущено");
+ });
+ by("progress").value=count;by("counter").textContent="Ответов "+count+" из 6";
+ by("result").value="MP2 · Интервью с ведущим\n\n"+lines.join("\n\n")+"\n\nПредложения\n"+(by("extra").value.trim()||"—");
+ by("message").textContent="";
+}
+document.addEventListener("input",update);update();
+by("save").onclick=()=>{
+ const link=document.createElement("a");
+ link.href=URL.createObjectURL(new Blob(["\uFEFF",by("result").value],{type:"text/plain;charset=utf-8"}));
+ link.download="MP2-answers.txt";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+ by("message").textContent="Если загрузка заблокирована, скопируйте текст ниже.";
+};
+by("copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText(by("result").value);by("message").textContent="Ответы скопированы.";}
+ catch{by("result").focus();by("result").select();by("message").textContent="Текст выделен. Нажмите Ctrl+C.";}
+};
+</script>
+</body>
+</html>

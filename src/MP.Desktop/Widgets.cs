@@ -3,19 +3,9 @@ using System.Windows.Data;
 
 namespace MP.Desktop;
 
-internal static class Widgets
+internal static partial class Widgets
 {
-    public const string Ink = "#ECECEE", Muted = "#A8A8AD", Blue = "#85C4FF",
-        Line = "#404043", Paper = "#1E1E1F", Teal = "#5BD17C", Clay = "#FFA524",
-        Surface = "#2A2A2C", Surface2 = "#313133", Accent = "#E0A94B", AccentInk = "#1C1406",
-        Selected = "#394554", Steel = "#8FB8D8";
-
-    public static SolidColorBrush ColorOf(string value)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(value)!;
-        b.Freeze();
-        return b;
-    }
+    public static SolidColorBrush ColorOf(string value) => Theme.Brush(value);
 
     public static TextBlock Label(string text, double size = 14, string color = Ink, bool bold = false) => new()
     {
@@ -100,7 +90,7 @@ internal static class Widgets
             {
                 var b = buttons[i];
                 bool chosen = i == index;
-                b.Background = chosen ? ColorOf("#5C5C60") : Brushes.Transparent;
+                b.Background = chosen ? ColorOf(Selected) : Brushes.Transparent;
                 b.Foreground = ColorOf(chosen ? Ink : Muted);
                 b.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
                 b.Effect = chosen ? Shadow() : null;
@@ -117,7 +107,7 @@ internal static class Widgets
             row.Children.Add(b);
         }
         Mark(selected);
-        var control = PanelOf(row,3,"#343437",10,"#343437");
+        var control = PanelOf(row,3,Line,10,Line);
         control.BorderThickness = new Thickness(0);
         control.HorizontalAlignment = HorizontalAlignment.Left;
         return control;

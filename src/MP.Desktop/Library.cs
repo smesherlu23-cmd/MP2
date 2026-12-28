@@ -72,49 +72,85 @@ internal sealed partial class MainWindow
         var posted=data.Store.AppliedRuns().ToHashSet();
         var pending=runs.GroupBy(x=>x.Battle)
             .Select(g=>g.FirstOrDefault(x=>x.Selected)??g.First()).Where(x=>!posted.Contains(x.Id)).Take(5).ToArray();
-        var content=Stack(
-            Label("Главное",22,Ink,true),Label("Echelon Commander  ·  Симулятор боя для ГМ",13,Muted).Gap(0,4,0,20));
-        var active=Split(Stack(Label(s.Id,16,Ink,true),Label($"{SizeText(s)}  ·  Участки — {s.Points.Length}  ·  {Duration(s.LimitSeconds)}",13,Muted).Gap(0,4)),
-            Row(Btn("Все сценарии",()=>ShowPage("scenarios")),Space(8),Btn("Открыть сценарий",()=>ShowPage("review"),true,"\uE8A5")));
-        content.Children.Add(Box("Продолжить",active,"\uE823"));
-        if (pending.Length>0)
+        var content=Stack(Split(Label("Рабочий стол",25,Ink,true),Row(
+            Btn("Открыть файл",Open,false,"\uE8E5"),Space(8),
+            Btn("Новый сценарий",()=>NewBattle(),false,"\uE710"))).Gap(0,0,0,17));
+
+        var meta=Label($"Текущий сценарий    /    {Duration(s.LimitSeconds)}    /    {SizeText(s)}",13,Accent,true);
+        var title=Label(s.Id,26,Ink,true);
+        title.ToolTip=s.Id;
+        var active=Stack(meta,title.Gap(0,7),
+            Label(string.Join("    ·    ",s.Groups.Select(g=>g.Side).Distinct()),15,Muted).Gap(0,4));
+        var resume=Btn("К подготовке",()=>ShowPage("review"),true,"\uE76C");
+        resume.Padding=new Thickness(19,11,19,11);
+
+        FrameworkElement Shortcut(string text,string note,string icon,Action click)
         {
-            var rows=Stack();
-            foreach(var r in pending)
-            {
-                if (rows.Children.Count>0) rows.Children.Add(new Border { Background=ColorOf(Line),Height=1 }.Gap(0,9,0,9));
-                rows.Children.Add(Split(Stack(Label(r.Battle,14,Ink,true),
-                    Label($"№{r.Id}   ·   {Time(r.TimeMs)}   ·   {(r.Selected?"В статистике":"Пробный вариант")}",12,Muted)),
-                    Btn("К итогам",()=>OpenVariant(r.Id))));
-            }
-            content.Children.Add(Box("Итоги не записаны в силы",rows,"\uE7BA",Clay));
+            var line=new DockPanel();
+            line.Children.Add(Icon(icon,Steel,18).Gap(0,0,11));
+            line.Children.Add(Stack(Label(text,14,Ink,true),Label(note,12,Muted).Gap(0,4)));
+            var button=Flat(text,line,click);
+            button.Background=ColorOf(Surface2);
+            button.Padding=new Thickness(13,11,13,11);
+            button.ToolTip=note;
+            return button;
         }
-        if (runs.Length==0)
+        var quick=new UniformGrid { Columns=3 };
+        quick.Children.Add(Shortcut("Состав сторон",$"Групп  {s.Groups.Length}","\uE716",()=>ShowPage("groups")).Gap(0,0,6));
+        quick.Children.Add(Shortcut("Схема сценария",$"Точек  {s.Points.Length}   ·   Связей  {s.Links.Length}","\uE707",OpenMapEditor).Gap(3,0,3));
+        quick.Children.Add(Shortcut("Приказы и задачи",$"Приказов  {s.Orders.Length}   ·   Задач  {s.Objectives.Length}","\uE8FD",()=>ShowPage("orders")).Gap(6));
+        content.Children.Add(PanelOf(Stack(Split(active,resume),quick.Gap(0,20)),20).Gap(0,0,0,16));
+
+        var studio=new DockPanel();
+        var portraits=Row();
+        foreach (var model in s.Rules.Models.DistinctBy(m=>(m.Kind,m.Officer,m.Service)).Take(3))
         {
-            var steps=Stack();
-            void Step(string number,string caption,string text,Action open)
-            {
-                var line=new DockPanel();
-                var link=LinkButton(caption,open);
-                link.FontSize=14;
-                line.Children.Add(Label(number,14,Muted,true));
-                line.Children.Add(link);
-                line.Children.Add(ProjectNote(text));
-                steps.Children.Add(line.Gap(0,2,0,2));
-            }
-            Step("1.","Сценарии","Откройте готовый пример и нажмите «Начать бой» или «Один шаг».",()=>ShowPage("scenarios"));
-            Step("2.","Шаблоны","Опишите бойцов и машины, затем соберите из них группы в разделе «Силы».",()=>ShowPage("units"));
-            Step("3.","Создать сценарий","Назначьте сторонам силы, задачи и приказы. Укажите длительность боя.",()=>NewBattle());
-            content.Children.Add(Box("С чего начать",steps,"\uE8F1"));
+            var image=UnitArt(model,s.Rules.Catalogue?.FirstOrDefault(g=>g.Id==model.Equipment),66);
+            image.Width=62;
+            portraits.Children.Add(image.Gap(portraits.Children.Count==0?0:-14));
         }
+        studio.Children.Add(portraits.Gap(0,0,18));
+        var buttons=Row(Btn("Правила",OpenRuleStudio),Space(8),Btn("Конструктор бойцов",()=>OpenDesigner(),false,"\uE790"));
+        DockPanel.SetDock(buttons,Dock.Right);
+        studio.Children.Add(buttons);
+        var summary=Stack(Label("Бойцы и техника",17,Ink,true),
+            Label($"Образцов  {s.Rules.Models.Length}    ·    Комплектов  {s.Rules.Catalogue?.Length??0}",13,Muted).Gap(0,4));
+        summary.VerticalAlignment=VerticalAlignment.Center;
+        studio.Children.Add(summary.Gap(0,0,8));
+        content.Children.Add(PanelOf(studio,14).Gap(0,0,0,16));
+
+        var scenarios=Stack(Split(Label("Сценарии",17,Ink,true),LinkButton("Все",()=>ShowPage("scenarios"))));
+        var scenarioRows=Objects().Where(o=>o.Section=="scenarios" && o.Title!=s.Id).Take(5).ToArray();
+        foreach (var item in scenarioRows)
+        {
+            var row=Flat(item.Title,Split(Stack(Label(item.Title,14,Ink,true),
+                Label(item.Detail,12,Muted).Gap(0,3)),Label(item.Meta,12,Steel)),()=>OpenObject(item));
+            row.Padding=new Thickness(4,9,4,9);
+            scenarios.Children.Add(row);
+        }
+        var results=Stack(Split(Label("К разбору",17,Ink,true),LinkButton("Архив",()=>ShowPage("archive"))));
+        if (pending.Length==0)
+        {
+            results.Children.Add(ProjectNote(runs.Length==0 ?
+                "Здесь появятся итоги первого боя. На странице сценария нажмите «Один шаг», чтобы начать с паузы." :
+                "Все выбранные результаты учтены в карточках. Подробные отчёты доступны в архиве.").Gap(0,14,0,15));
+            results.Children.Add(LinkButton(runs.Length==0?"Открыть сценарий":"Общая статистика",
+                runs.Length==0 ? ()=>ShowPage("review") : Statistics));
+        }
+        foreach (var r in pending)
+        {
+            var row=Flat(r.Battle,Split(Stack(Label(r.Battle,14,Ink,true),
+                Label($"№{r.Id}   ·   {Time(r.TimeMs)}   ·   {(r.Selected?"В статистике":"Пробный вариант")}",12,Muted).Gap(0,3)),
+                Icon("\uE76C",Steel,13)),()=>OpenVariant(r.Id));
+            row.Padding=new Thickness(4,9,4,9);
+            results.Children.Add(row);
+        }
+        content.Children.Add(Pair(PanelOf(scenarios,16).Gap(0,0,8),PanelOf(results,16).Gap(8)));
         if (prefs.Tips)
         {
-            var close=Btn("Понятно",()=>{prefs.Tips=false;SavePrefs();ShowPage("home");});
-            var tips=Stack(Split(Label("Приёмы работы в окне",17,Ink,true),close),
-                ProjectNote("Правый щелчок по строке открывает её действия. Пробел показывает свойства.").Gap(0,8),
-                ProjectNote("Ctrl+K ищет объекты и команды. Alt+← и Alt+→ возвращают к открытым страницам.").Gap(0,6),
-                ProjectNote("Ctrl+B скрывает меню слева. Ctrl+Alt+I переключает свойства сил или журнал боя.").Gap(0,6));
-            content.Children.Add(PanelOf(tips,17,"#262E36",10,"#394A59"));
+            var close=LinkButton("Скрыть",()=>{prefs.Tips=false;SavePrefs();ShowPage("home");});
+            var tips=ProjectNote("Ctrl+K   Поиск и команды       Ctrl+G   Участник боя       Ctrl+B   Боковая панель");
+            content.Children.Add(Split(tips,close).Gap(3,13));
         }
         return content.Gap(0,0,6,8);
     }
@@ -129,13 +165,15 @@ internal sealed partial class MainWindow
         }
         return Stack(Label("Справка",22,Ink,true).Gap(0,0,0,17),
             Box("Сценарий",ProjectNote("Выберите готовый пример или нажмите «Создать». В открытом сценарии задайте время и обстановку. Выберите участок, назначьте силы сторон, приказы и задачи. Разделы «Силы», «Шаблоны» и «Наборы правил» относятся к текущему сценарию. Все правки сохраняются в проекте при переходе между страницами. Для отдельной копии откройте меню программы и выберите сохранение в JSON."),"\uE8A5"),
-            Box("Бой и итоги",ProjectNote("«Начать бой» рассчитает события до автопаузы или завершения. «Один шаг» остановит игру на следующей отметке времени. На паузе доступны решения ГМа. Расчёт на паузе хранится до закрытия программы. Готовые варианты остаются в «Боях». Для статистики выбирается один вариант. Перенос в карточки состава запрашивает отдельное подтверждение."),"\uE81C"),
+            Box("Схема и состав",ProjectNote("В «Схеме сценария» выберите участок, настройте переходы, расставьте группы и укажите маршрут по соседним участкам. Ctrl+S проверяет и сохраняет изменения. «Конструктор бойцов» показывает характеристики образца с учётом оснащения. «Создать вариант» сохраняет копию, которую можно назначить одной группе. В составе доступны дерево, таблица и карточки."),"\uE790"),
+            Box("Архив и сравнение",ProjectNote("В готовом отчёте откройте повтор, выберите скорость или перемотайте к нужному событию. В меню «⋯» настраивается расположение журнала и сводки. Для сравнения выберите от двух до четырёх вариантов. История перенесённых карточек доступна в постоянном составе."),"\uE8FD"),
+            Box("Бой и итоги",ProjectNote("«Начать бой» рассчитает события до автопаузы или завершения. «Один шаг» остановит игру на следующей отметке времени. На паузе доступны решения ГМа. Пауза сохраняется автоматически и восстанавливается после перезапуска. В меню «⋯» доступны резервная копия, отмена расчёта и досрочное завершение. Ctrl+G открывает поиск участника. Готовые варианты остаются в «Боях». Для статистики выбирается один вариант. Перенос в карточки состава запрашивает отдельное подтверждение."),"\uE81C"),
             Box("Клавиатура",Stack(ProjectNote("Ctrl+K   Поиск      ·      Ctrl+N   Создать      ·      Ctrl+O   Открыть файл      ·      Ctrl+Enter   Начать бой"),
                 ProjectNote("Alt+← / →   История      ·      Ctrl+B   Навигатор      ·      Ctrl+Alt+I   Свойства или журнал").Gap(0,7),
                 ProjectNote("Ctrl+S   Сохранить      ·      Ctrl+Z / Y   Отменить или повторить сохранённую правку текущего сценария").Gap(0,7),
                 ProjectNote("В редакторе списка   ·   Ins   Добавить      ·      Ctrl+D   Дублировать      ·      F2   Изменить имя").Gap(0,7),
                 ShowTips().Gap(0,8)),"\uE765"),
-            Label("Echelon Commander  ·  MP 0.2.2  ·  Движок "+Battle.Version,12,Muted));
+            Label("Echelon Commander  ·  MP 0.4.0  ·  Движок "+Battle.Version,12,Muted));
     }
 
     private Scenario Starter()

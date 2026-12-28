@@ -26,11 +26,32 @@ internal sealed class Session
         Draft = Store.Draft ?? Templates["Бой за деревню"];
     }
 
+    internal bool RestorePause()
+    {
+        if (Store.LastPause() is not {} saved) return false;
+        Active = saved.Resume(Draft);
+        PauseEvent = saved.PauseEvent;
+        Result = null;
+        RunId = null;
+        return true;
+    }
+
+    internal void KeepPause()
+    {
+        if (Active != null) Store.Pause(Draft,Active,PauseEvent);
+    }
+
+    internal void CancelBattle()
+    {
+        Store.DiscardPause();
+        Active = null;
+    }
+
     private readonly List<Scenario> undo = [], redo = [];
     internal bool CanUndo => undo.Count > 0;
     internal bool CanRedo => redo.Count > 0;
 
-    internal void Change(Scenario scenario, bool switchScenario = false)
+    internal void Change(Scenario scenario, bool switchScenario = false, Scenario? undoBase = null)
     {
         _ = new Battle(scenario);
         Store.SaveDraft(scenario, switchScenario);
@@ -38,7 +59,7 @@ internal sealed class Session
         else
         {
             if (undo.Count == 30) undo.RemoveAt(0);
-            undo.Add(Draft);
+            undo.Add(undoBase ?? Draft);
         }
         redo.Clear();
         Adopt(scenario);
@@ -101,7 +122,7 @@ internal sealed class Session
         do { updated.Step(); } while (!updated.Finished && updated.TimeMs < time);
         if (updated.TimeMs != time || !updated.EventsSince(0).SequenceEqual(Active.EventsSince(0)))
             throw new InvalidOperationException("Изменения затрагивают уже прошедшие события. Сохраните отдельный вариант.");
-        Store.SaveDraft(scenario);
+        Store.Pause(scenario,updated,PauseEvent);
         undo.Clear();
         redo.Clear();
         Draft = scenario;
@@ -110,8 +131,7 @@ internal sealed class Session
 
     internal void Save(RunRecord run)
     {
-        using var archive = Store.OpenArchive();
-        RunId = archive.Save(run);
+        RunId = Store.CompleteBattle(run);
         Result = run;
         Active = null;
     }
@@ -119,11 +139,9 @@ internal sealed class Session
     internal void Decide(Decision change)
     {
         var old = Result ?? throw new InvalidOperationException("Нужен завершённый расчёт.");
-        if (old.EngineVersion != Battle.Version)
-            throw new InvalidOperationException("Сначала пересчитайте исходные условия в текущей версии.");
         var changes = (old.Scenario.Decisions ?? []).Where(d => d.Objective != change.Objective).Append(change).ToArray();
         var scenario = old.Scenario with { Decisions = changes };
-        var variant = new Battle(scenario);
+        var variant = new Battle(scenario, old.EngineVersion);
         if (old.Report.Reasons.Contains(EndReason.GameMaster))
         {
             do { variant.Step(); } while (!variant.Finished && variant.TimeMs < old.Report.TimeMs);

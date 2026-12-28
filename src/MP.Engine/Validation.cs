@@ -11,11 +11,16 @@ internal sealed partial class World
         Require(Rules.ServiceSeconds > 0 && Rules.ReportSeconds >= 0 &&
             Rules.WoundPenalty is >= 0 and <= 100 && Rules.Light is >= -100 and <= 100 &&
             Rules.Weather is >= -100 and <= 100, "Неверные условия боя или длительность помощи.");
+        Require(Rules.VisibleBonus is >= 0 and <= 100 && Rules.WatchBonus is >= 0 and <= 100 &&
+            Rules.WatchSeconds > 0, "Проверьте поправки за число видимых участников и время наблюдения.");
+        Require(Rules.OnBoardInjuryChance is >= 0 and <= 100,
+            "Вероятность ранения на борту должна быть от 0 до 100%.");
         var gear = Index(Rules.Catalogue ?? [], g => g.Id, "комплект");
         foreach (var g in gear.Values)
             Require(g.Chance is >= 0 and <= 100 && g.Power is >= 0 and <= 10000 &&
                 g.Protection is >= 0 and <= 10000 && g.Spread is >= 0 and <= 10000 &&
-                !string.IsNullOrWhiteSpace(g.AmmoType) && g.AirDefense is >= 0 and <= 100, $"Параметры {g.Id}.");
+                !string.IsNullOrWhiteSpace(g.AmmoType) && g.AirDefense is >= 0 and <= 100 &&
+                g.ObservationBonus is >= -100 and <= 100, $"Параметры {g.Id}.");
         foreach (var u in Units.Values)
         {
             if (u.Equipment is { } id) u.Gear = gear.GetValueOrDefault(id);
