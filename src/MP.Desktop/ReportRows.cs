@@ -47,7 +47,7 @@ internal sealed partial class MainWindow
                     $"{r.Группа}   ·   {r.Положение}   ·   Боезапас {r.Боезапас}   ·   Расход {r.Расход}")),
             2 => GridFor(report.Objectives.Where(t=>Match(t.Id,t.Side,ResultText(t.Outcome))).Select(t=>new {
                 Задача=t.Id, Сторона=t.Side, Прогресс=ProgressText(t),
-                Оценка=data.Active != null ? "В процессе" : ResultText(t.Outcome), _goal=t }),
+                Оценка=IsRunningReport ? "В процессе" : ResultText(t.Outcome), _goal=t }),
                 r => new(2,r.Задача,$"{r.Задача}   ·   {r.Прогресс}",GoalNote(r._goal,report))),
             3 => GridFor(report.Points.Where(p=>Match(p.Point,p.Owner,Translate(p.Control.ToString()))).Select(p=>new {
                 Позиция=p.Point, Сторона=p.Owner??"—", Контроль=Translate(p.Control.ToString()) }),
@@ -150,7 +150,7 @@ internal sealed partial class MainWindow
 
     private string GoalNote(GoalResult g, BattleReport report)
     {
-        var decision = data.Source.Decisions?.FirstOrDefault(d => d.Objective == g.Id);
+        var decision = IsRunningReport ? null : data.Source.Decisions?.FirstOrDefault(d => d.Objective == g.Id);
         if (decision != null) return "Решение ведущего   ·   " + decision.Reason;
         var goal = data.Source.Objectives.Single(x => x.Id == g.Id);
         if (goal.Goal == Goal.Hold)

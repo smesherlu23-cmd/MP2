@@ -68,7 +68,7 @@ internal sealed partial class MainWindow
         var results = new Border();
         var pair = Pair(PanelOf(list,7).Gap(0,0,8),PanelOf(Scroll(inspector),19).Gap(8));
         var heading = Stack(
-            Split(title,Btn("Общая статистика",Statistics,false,"\uE9D2")),
+            Split(title,Row(Btn("Сравнить варианты",()=>CompareVariants(focused),false,"\uE8FD"),Space(8),Btn("Общая статистика",Statistics,false,"\uE9D2"))),
             Label($"Вариантов в архиве — {rows.Length:N0}     ·     В статистике — {rows.Count(x=>x.Selected):N0}",13,Muted).Gap(0,4),
             Split(Segments(["Все варианты","В статистике"],filter,i=>{ filter=i; Fill(); }),
                 Row(Label("Название или №",13,Muted),Space(9),search)).Gap(0,21,0,14));
@@ -165,7 +165,7 @@ internal sealed partial class MainWindow
         name.ToolTip = row.Battle;
         var stats = row.Selected
             ? (FrameworkElement)Row(Icon("\uE73E",Teal),Space(7),Label("Уже в статистике",14,Teal,true))
-            : Btn("Учесть в статистике",()=>choose(false));
+            : Btn("Только статистика",()=>choose(false));
         return Stack(
             Label($"Вариант №{id}",13,Muted,true), name.Gap(0,4),
             Label($"{row.Duration}   ·   Начальное число {row.Info.Seed}",13,Muted).Gap(0,7),
@@ -173,7 +173,7 @@ internal sealed partial class MainWindow
             new Border { Background=ColorOf(Line), Height=1 }.Gap(0,20,0,17),
             stats,
             ProjectNote("В статистику входит один вариант каждого боя. Карточки участников останутся прежними.").Gap(0,7,0,17),
-            Btn("Записать в силы",()=>choose(true)),
+            Btn("Статистика и карточки",()=>choose(true)),
             ProjectNote("Вариант войдёт в статистику и обновит карточки в проекте. Перед переносом вы увидите сводку изменений.").Gap(0,7));
     }
 
@@ -182,16 +182,22 @@ internal sealed partial class MainWindow
         if (apply)
         {
             var p = data.Store.Preview(id);
-            if (!p.CanApply)
-                throw new InvalidOperationException("Конфликт карточек. Перенос отменён.\n"+string.Join("\n",p.Conflicts.Take(10)));
+            string[]? replace = p.CanApply ? [] : ResolveConflicts(p);
+            if (replace == null) return;
+            int changed = p.ChangedAfter(replace.ToHashSet(StringComparer.Ordinal));
+            string resolution = p.CanApply ? "" :
+                $"\nКонфликты   ·   заменить {replace.Length}, сохранить прежние {p.Cards.Length - replace.Length}";
             string old = p.PreviousRunId switch
             {
                 null => "Первый перенос",
                 long number when number == id => "Этот вариант уже перенесён. Карточки останутся прежними.",
                 long number => $"Вместо варианта №{number}"
             };
-            if (!Confirm($"«{p.Battle}»   ·   Вариант №{id}\n{old}\n\nИзменится карточек — {p.Changed}\nРазница расхода — {p.AmmoDelta:+0;-0;0}\nИзменение числа выбывших — {p.UnavailableDelta:+0;-0;0}\n\nВыбрать для статистики и перенести в состав проекта? Черновик останется прежним.")) return;
-            if (!data.Store.Apply(id).CanApply) throw new InvalidOperationException("Карточки изменились. Проверьте конфликты.");
+            if (!Confirm($"«{p.Battle}»   ·   Вариант №{id}\n{old}\n\nИзменится карточек — {changed}{resolution}\n" +
+                $"Разница расхода между вариантами — {p.AmmoDelta:+0;-0;0}\n" +
+                $"Изменение числа выбывших в отчётах — {p.UnavailableDelta:+0;-0;0}\n\n" +
+                "Выбрать весь вариант для статистики и перенести указанные изменения в состав проекта? Черновик останется прежним.")) return;
+            data.Store.Apply(id, p, replace);
         }
         else
         {
@@ -215,47 +221,41 @@ internal sealed partial class MainWindow
 
     private void Statistics()
     {
-        using var db = data.Store.OpenArchive();
-        var selected = db.Selected();
-        if (selected.Count == 0)
+        var win = Dialog("Статистика сыгранных боёв");
+        win.SizeToContent = SizeToContent.Manual;
+        win.ResizeMode = ResizeMode.CanResize;
+        win.Width = Math.Min(1090, SystemParameters.WorkArea.Width - 48);
+        win.Height = Math.Min(710, SystemParameters.WorkArea.Height - 48);
+        win.MinWidth = Math.Min(760, win.Width);
+        win.MinHeight = Math.Min(460, win.Height);
+        win.Content = Label("Собираем результаты выбранных боёв…", 16, Muted).Gap(24);
+        using var cancel = new CancellationTokenSource();
+        win.Closed += (_, _) => cancel.Cancel();
+        win.Loaded += async (_, _) =>
         {
-            MessageBox.Show(this,"Выберите вариант боя в архиве и нажмите «Учесть в статистике». В итог попадёт один вариант каждого боя.",
-                "Пока нет выбранных боёв",MessageBoxButton.OK,MessageBoxImage.Information);
-            return;
-        }
-        var rows=selected.SelectMany(r=>
-        {
-            var groups=r.Scenario.Groups.ToDictionary(g=>g.Id);
-            return r.Report.Units.Where(u=>u.Status!=Status.Pending).Select(u=>new {
-                Unit=u,Player=groups[u.InitialGroup].Player??u.Side,Detachment=groups[u.InitialGroup].Detachment??u.InitialGroup,
-                Battle=r.Scenario.Id
-            });
-        }).ToArray();
-        var win=Dialog("Статистика сыгранных боёв");
-        var search=Input("",260);
-        var list=new ContentControl();
-        void Fill()
-        {
-            var view=rows.Where(x=>new[]{x.Player,x.Detachment,x.Unit.Side,x.Battle}.Any(
-                name=>name.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)));
-            var grid=Table(view.GroupBy(x=>(x.Unit.Side,x.Player,x.Detachment)).Select(g=>new {
-                Сторона=g.Key.Side,Игрок=g.Key.Player,Отряд=g.Key.Detachment,
-                Бои=g.Select(x=>x.Battle).Distinct().Count(),Уникальных=g.Select(x=>x.Unit.Id).Distinct().Count(),
-                Участий=g.Count(),Погибли=g.Count(x=>x.Unit.Wound==MP.Domain.Condition.Heavy),
-                Плен=g.Count(x=>x.Unit.Captor!=null),Потеряно_машин=g.Count(x=>x.Unit.Machine==Machine.Lost),
-                Расход=g.Sum(x=>(long)x.Unit.Spent)
-            }).ToArray(),Math.Min(370,SystemParameters.WorkArea.Height-200));
-            list.Content = grid.Items.Count == 0
-                ? ProjectEmpty("\uE721","Нет участников","Измените запрос или выберите другой результат в архиве.",
-                    "Сбросить поиск",search.Clear)
-                : grid;
-        }
-        search.TextChanged+=(_,_)=>Fill();
-        Fill();
-        var body=Stack(Split(Label($"Сыграно боёв   ·   {selected.Count}",19,Ink,true),
-            Row(Label("Сторона, игрок, отряд или бой",13,Muted),Space(8),search)),Space(0,14),list);
-        body.Width=Math.Min(950,SystemParameters.WorkArea.Width-85);
-        win.Content=body.Gap(20,20,20,20);
+            try
+            {
+                var token = cancel.Token;
+                var (runs, stats) = await Task.Run(() =>
+                {
+                    using var db = data.Store.OpenArchive();
+                    var selected = db.List().Where(r => r.Selected).ToArray();
+                    var stats = BattleStatistics.FromSelected(selected.Select(r =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return db.Get(r.Id);
+                    }));
+                    return (selected, stats);
+                }, token);
+                if (!token.IsCancellationRequested)
+                    win.Content = StatisticsPanel(win, runs, stats).Gap(20,18,20,18);
+            }
+            catch (OperationCanceledException) when (!win.IsVisible) { }
+            catch (Exception ex)
+            {
+                if (win.IsVisible) win.Content = ProjectNote(ex.GetBaseException().Message).Gap(24);
+            }
+        };
         win.ShowDialog();
     }
 
@@ -284,15 +284,15 @@ internal sealed partial class MainWindow
             }
 
             var files = PanelOf(Stack(
-                FileRow("\uE74E",Blue,"#293A50","Резервная копия",
+                FileRow("\uE74E",Blue,Selected,"Резервная копия",
                     "Сохраните сценарии, изображения, историю расчётов и карточки участников в одном файле.",
                     "Создать ZIP",Backup,true),
                 new Border { Height=1, Background=ColorOf(Line) }.Gap(57),
-                FileRow("\uE777","#BC9FEF","#403553","Восстановление проекта",
+                FileRow("\uE777",Violet,VioletWash,"Восстановление проекта",
                     "Копия заменит весь проект. Перед заменой программа сохранит текущие данные.",
                     "Восстановить из ZIP…",Restore),
                 new Border { Height=1, Background=ColorOf(Line) }.Gap(57),
-                FileRow("\uE8B5",Teal,"#233E32","Импорт из старого MP",
+                FileRow("\uE8B5",Teal,GreenWash,"Импорт из старого MP",
                     "Сопоставьте типы бойцов и машин. Новые группы добавятся к текущему черновику.",
                     "Выбрать JSON…",Import)),0);
             files.Padding = new Thickness(20,3,20,3);
@@ -301,35 +301,24 @@ internal sealed partial class MainWindow
             return Stack(files,Label("Папка проекта",14,Ink,true).Gap(0,24),info.Gap(0,6));
         }
 
-        void Overlay()
-        {
-            if (!CanReplace() || !Confirm($"Обновить состояние и оснащение участников в черновике «{data.Draft.Id}»?\n\nОбновятся только совпадающие личные номера. Расстановка и приказы сохранятся.")) return;
-            data.Change(data.Store.Overlay(data.Draft));
-            ShowPage("home");
-            notice.Text = "Состав применён к черновику";
-        }
-
         FrameworkElement Inventory(bool items)
         {
             if (items && trophies.Length == 0 || !items && cards.Length == 0)
                 return ProjectEmpty(items ? "\uE7B8" : "\uE716",
                     items ? "Трофеев пока нет" : "Карточки пока не перенесены",
                     items ? "Здесь появятся трофеи из вариантов, которые вы перенесли в состав проекта." :
-                        "В разделе «Бои» выберите нужный вариант и нажмите «Записать в силы».",
+                        "В разделе «Бои» выберите нужный вариант и нажмите «Статистика и карточки».",
                     "Открыть бои",()=>ShowPage("archive"));
 
+            if (!items) return Roster(cards);
             var search = Input("",200);
             var view = new Border();
             void Filter()
             {
                 bool Match(params string?[] values) => values.Any(x =>
                     x?.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase) == true);
-                var grid = items ?
-                    Table(trophies.Where(i=>Match(i.Id,i.Equipment,i.Owner,i.Origin)).Select(i=>new {
-                        Номер=i.Id,Предмет=i.Equipment,Ранее=i.Origin,Владелец=i.Owner,Остаток=i.Ammo }).ToArray(),320) :
-                    Table(cards.Where(u=>Match(u.Id,u.Group,u.Model,u.Name)).Select(u=>new {
-                        Номер=u.Id,Группа=u.Group,Имя=u.Name??"—",Вид=u.Model,
-                        Состояние=State(u), Боезапас=u.Ammo, Статус=u.Reason }).ToArray(),320);
+                var grid = Table(trophies.Where(i=>Match(i.Id,i.Equipment,i.Owner,i.Origin)).Select(i=>new {
+                    Номер=i.Id,Предмет=i.Equipment,Ранее=i.Origin,Владелец=i.Owner,Остаток=i.Ammo }).ToArray(),320);
                 view.Child = grid.Items.Count == 0
                     ? ProjectEmpty("\uE721","Ничего не найдено","Уточните запрос или очистите строку поиска.",
                         "Сбросить поиск",search.Clear)
@@ -337,11 +326,8 @@ internal sealed partial class MainWindow
             }
             search.TextChanged += (_,_)=>Filter();
             Filter();
-            var filter = Row(Label(items ? "Предмет, № или владелец" : "Имя, №, вид или группа",13,Muted),Space(9),search);
-            return Stack(items ? filter : Split(filter,Btn("Применить к черновику",Overlay,true)),
-                ProjectNote(items ? "Трофеи из перенесённых вариантов." :
-                    "В черновике обновятся только карточки с совпадающими номерами. Приказы и позиции сохранятся.").Gap(0,10,0,14),
-                view);
+            return Stack(Row(Label("Предмет, № или владелец",13,Muted),Space(9),search),
+                ProjectNote("Трофеи из перенесённых вариантов.").Gap(0,10,0,14),view);
         }
 
         var tabs = Segments(["Файлы",$"Состав · {cards.Length:N0}",$"Трофеи · {trophies.Length:N0}"],showRoster?1:0,
@@ -367,7 +353,7 @@ internal sealed partial class MainWindow
         data.Store.Restore(dlg.FileName);
         data.Change(data.Store.Draft??data.Templates.Values.First(),true);
         ResetNavigation();
-        ShowPage("home");
+        if (!RecoverBattle()) ShowPage("home");
     }
 
     private void Import()

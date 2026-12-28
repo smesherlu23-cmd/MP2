@@ -181,7 +181,7 @@ internal sealed partial class MainWindow
         radio.SelectionChanged += (_,_) => Refresh();
         Refresh();
 
-        var title = Split(name, Row(Btn("Сохранить копию",SaveCopy,false,"\uE74E"),Space(8),step,Space(8),start)).Gap(0,0,4,10);
+        var title = Split(name, Row(Btn("Схема",OpenMapEditor,false,"\uE707"),Space(8),Btn("Сохранить копию",SaveCopy,false,"\uE74E"),Space(8),step,Space(8),start)).Gap(0,0,4,10);
         DockPanel.SetDock(title,Dock.Top);
         layout.Children.Add(title);
         var line = Split(status,changes).Gap(0,6,6,0);
@@ -208,7 +208,7 @@ internal sealed partial class MainWindow
             fields.Gap(0,7)),14);
         var sides = s.Groups.Select(g => g.Side).Distinct().Order().ToArray();
         var body = Stack(settings,Space(0,12),ReviewField(s),Space(0,12),
-            Pair(ReviewTeam(s,sides[0],"#70A9F2").Gap(0,0,6), ReviewTeam(s,sides[1],"#EC807A").Gap(6)),
+            Pair(ReviewTeam(s,sides[0],Blue).Gap(0,0,6), ReviewTeam(s,sides[1],Coral).Gap(6)),
             Space(0,12),ReviewPlan(s),Space(0,12),ReviewRatio(s,sides));
         layout.Children.Add(Scroll(body.Gap(0,0,6,4)));
         return layout;

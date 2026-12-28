@@ -164,6 +164,138 @@ public sealed class WorkspaceTests : IDisposable
         Assert.Equal(id, Assert.Single(db.List()).Id);
     }
 
+    [Fact]
+    public void PartialTransferPreservesManualEditsAndUnselectedCardsAcrossRestore()
+    {
+        var workspace = new Workspace(root.FullName);
+        var first = Record(workspace, Duel(limit: 3));
+        var second = Record(workspace, Duel());
+        workspace.Apply(first);
+        var draft = Duel() with { Overrides = [new("l-0001", Ammo: 13)] };
+        workspace.SaveDraft(draft);
+        var preview = workspace.Preview(second);
+        Assert.Equal("l-0001", Assert.Single(preview.Cards).Unit);
+        Assert.Equal(1, workspace.Apply(second, preview, []).Changed);
+        Assert.Equal(0, workspace.Apply(second, preview, []).Changed);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(root.FullName, "Backups")).Length);
+        string zip = Path.Combine(root.FullName, "partial.zip");
+        workspace.Backup(zip);
+        var copy = new Workspace(Path.Combine(root.FullName, "copy"));
+        copy.Restore(zip);
+        Assert.Equal(Files.Write(draft), Files.Write(copy.Draft));
+        var cards = copy.Cards();
+        Assert.Equal(5, cards.Single(u => u.Id == "l-0001").Ammo);
+        Assert.Equal(4, cards.Single(u => u.Id == "r-0001").Ammo);
+        Assert.Equal(second, Assert.Single(copy.AppliedRuns()));
+        Assert.True(copy.Apply(second).CanApply);
+        Assert.Equal(cards, copy.Cards());
+    }
+
+    [Fact]
+    public void OverrideOneLaterCardWithoutMutatingArchivedRunOrOtherCards()
+    {
+        var workspace = new Workspace(root.FullName);
+        var first = Record(workspace, Duel(limit: 3));
+        var second = Record(workspace, Duel());
+        workspace.Apply(first);
+        var next = workspace.Overlay(Duel(limit: 3) with { Id = "next" });
+        var nextId = Record(workspace, next);
+        workspace.Apply(nextId);
+        using var db = workspace.OpenArchive();
+        var later = db.Get(nextId);
+        var preview = workspace.Preview(second);
+        Assert.Equal(2, preview.Cards.Length);
+        Assert.True(workspace.Apply(second, preview, ["l-0001"]).CanApply);
+        var cards = workspace.Cards();
+        Assert.Equal(4, cards.Single(u => u.Id == "l-0001").Ammo);
+        Assert.Equal(5, cards.Single(u => u.Id == "r-0001").Ammo);
+        Assert.Equal(Files.Write(later), Files.Write(db.Get(nextId)));
+        Files.Replay(db.Get(nextId));
+        Assert.Equal([second, nextId], db.List().Where(r => r.Selected).Select(r => r.Id));
+        var zip = Path.Combine(root.FullName, "posted.zip");
+        workspace.Backup(zip);
+        workspace.Restore(zip);
+        Assert.Equal(cards, workspace.Cards());
+    }
+
+    [Fact]
+    public void UnknownDecisionsAndStalePreviewsLeaveProjectUntouched()
+    {
+        var workspace = new Workspace(root.FullName);
+        var id = Record(workspace, Duel());
+        workspace.SaveDraft(Duel() with { Overrides = [new("l-0001", Ammo: 13)] });
+        var preview = workspace.Preview(id);
+        Assert.Throws<InvalidOperationException>(() => workspace.Apply(id, preview, ["r-0001"]));
+        workspace.SaveDraft(Duel() with { Overrides = [new("l-0001", Ammo: 14)] });
+        Assert.Throws<InvalidOperationException>(() => workspace.Apply(id, preview, ["l-0001"]));
+        Assert.Empty(workspace.Cards());
+        using var db = workspace.OpenArchive();
+        Assert.Empty(db.Selected());
+        Assert.False(Directory.Exists(Path.Combine(root.FullName, "Backups")));
+        Assert.True(workspace.Apply(id, workspace.Preview(id), []).CanApply);
+        Assert.Equal("r-0001", Assert.Single(workspace.Cards()).Id);
+        Assert.Equal(14, Assert.Single(workspace.Draft!.Overrides!).Ammo);
+    }
+
+    [Fact]
+    public void KeepingThePreviousOwnersCardAlsoKeepsTheirTrophyHistory()
+    {
+        var workspace = new Workspace(root.FullName);
+        var s = Duel(Access.Passage, limit: 5);
+        s.Rules.Models[0] = Foot with { Equipment = "Комплект" };
+        s = s with
+        {
+            Rules = s.Rules with { Collect = true, ServiceSeconds = 1 },
+            Groups = [.. s.Groups, new("wounded", "R", "a", 0, [new("w", "foot", 1)])],
+            Overrides = [new("w-0001", Wound: Condition.Medium)]
+        };
+        var first = Record(workspace, s);
+        workspace.SaveDraft(s with { Overrides = [.. s.Overrides!, new("l-0001", Ammo: 13)] });
+        Assert.Throws<InvalidOperationException>(() => workspace.Apply(first, workspace.Preview(first), []));
+        Assert.Empty(workspace.Cards());
+        workspace.SaveDraft(s);
+        var second = Record(workspace, s with { Overrides = null, LimitSeconds = 1 });
+        workspace.Apply(first);
+        var trophy = Assert.Single(workspace.Trophies());
+        workspace.SaveDraft(s);
+        workspace.Apply(second, workspace.Preview(second), []);
+        Assert.Equal(trophy, Assert.Single(workspace.Trophies()));
+        Assert.Null(workspace.Cards().Single(u => u.Id == trophy.Origin).Equipment);
+        var third = Record(workspace, s with { Overrides = null, LimitSeconds = 1 });
+        workspace.Apply(third, workspace.Preview(third), [trophy.Origin]);
+        Assert.Empty(workspace.Trophies());
+        Assert.Equal("Комплект", workspace.Cards().Single(u => u.Id == trophy.Origin).Equipment);
+    }
+
+    [Fact]
+    public void ZipRestoresPausedBattleAndRejectsMismatchedPauseBeforeReplacingProject()
+    {
+        var workspace = new Workspace(root.FullName);
+        var scenario = Duel();
+        var battle = new Battle(scenario);
+        battle.Step();
+        workspace.Pause(scenario, battle, "control");
+        var path = Path.Combine(root.FullName, "paused.zip");
+        workspace.Backup(path);
+        var restored = new Workspace(Path.Combine(root.FullName, "copy"));
+        Assert.Contains("незавершённый бой", restored.Inspect(path));
+        restored.Restore(path);
+        var pause = Assert.IsType<PausedBattle>(restored.LastPause());
+        Assert.Equal("control", pause.PauseEvent);
+        Assert.Equal(Files.Write(battle.Run()), Files.Write(pause.Resume(restored.Draft!).Run()));
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            var manifest = zip.GetEntry("manifest.json")!;
+            string json;
+            using (var reader = new StreamReader(manifest.Open())) json = reader.ReadToEnd();
+            manifest.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+            writer.Write(json.Replace("\"eventCount\":", "\"eventCount\":999"));
+        }
+        Assert.Throws<InvalidDataException>(() => restored.Restore(path));
+        Assert.Equal(pause, restored.LastPause());
+    }
+
     public void Dispose()
     {
         // These are unique disposable test folders created above.

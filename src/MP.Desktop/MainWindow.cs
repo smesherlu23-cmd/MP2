@@ -73,12 +73,36 @@ internal sealed partial class MainWindow : Window
         Closing += (_,e) =>
         {
             if (activeRun != null) { e.Cancel = true; activeRun.Cancel(); return; }
-            if (data.Active != null && !Confirm("Закрыть программу и потерять незавершённый расчёт? Черновик останется."))
-            { e.Cancel=true; return; }
+            try { data.KeepPause(); }
+            catch (Exception ex)
+            {
+                e.Cancel = !Confirm($"Не удалось сохранить паузу. {ex.GetBaseException().Message}\nЗакрыть без сохранения последнего шага?");
+                return;
+            }
             if (!CommitCurrent())
                 e.Cancel = !Confirm("В сценарии есть ошибки. Закрыть программу и потерять несохранённые изменения?");
         };
+        if (RecoverBattle()) return;
         ShowPage("home");
+    }
+
+    private bool RecoverBattle()
+    {
+        try
+        {
+            if (!data.RestorePause()) return false;
+        }
+        catch (Exception ex)
+        {
+            if (!Confirm($"{ex.GetBaseException().Message}\nСбросить паузу и открыть черновик? При отказе программа закроется."))
+                throw;
+            data.CancelBattle();
+            return false;
+        }
+        ResetReportFilters();
+        ShowPage("report");
+        notice.Text = $"Пауза восстановлена  ·  {Time(data.Active!.TimeMs)}";
+        return true;
     }
 
     private bool CanImport(DragEventArgs e) => activeRun == null && data.Active == null &&
@@ -112,6 +136,9 @@ internal sealed partial class MainWindow : Window
             if (editor == null)
             {
                 editor=new Editor(data.Draft,id);
+                editor.ModelDesignerRequested+=OpenDesigner;
+                editor.RuleStudioRequested+=OpenRuleStudio;
+                editor.GroupRowChanged+=SaveGroupRow;
                 editor.RecordSelected+=()=>
                 {
                     if (editor==null || current!=editor.SectionKey) return;
@@ -131,6 +158,7 @@ internal sealed partial class MainWindow : Window
             else if (side!=null) editor.FocusSide(side);
             if (add) editor.AddRecord(side:side);
         }
+        LeaveReplayView(id);
         current=id;
         Remember();
         UpdateRail();
@@ -143,8 +171,8 @@ internal sealed partial class MainWindow : Window
             "archive" => ArchivePage(),
             "project" or "roster" => Scroll(ProjectPage(id=="roster")),
             "help" => Scroll(HelpPage()),
-            "journal" when data.Last is {} journal => Journal(journal),
-            "report" when data.Last is {} report => Report(report),
+            "journal" when CurrentReport is {} journal => Journal(journal),
+            "report" when CurrentReport is {} report => Report(report),
             _ when editing => EditStage(),
             _ => ProjectEmpty("\uE81C","Нет выбранного боя","Начните бой из сценария или откройте результат из каталога.","К боям",()=>ShowPage("archive"))
         };
@@ -188,8 +216,14 @@ internal sealed partial class MainWindow : Window
             ReleaseEditor();
             ShowPage(current);
         });
-        var foot=Split(Row(discard,Space(10),saveState),
-            Row(Btn("Сохранить",()=>SaveEditor(false)),Space(7),Btn("К сценарию",()=>ShowPage("review"),true))).Gap(0,10);
+        var bulk = Btn("Изменить группы…", EditGroups);
+        bulk.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = editor!.ViewModes });
+        var left = new DockPanel();
+        DockPanel.SetDock(discard, Dock.Left);
+        left.Children.Add(discard.Gap(0,0,10));
+        left.Children.Add(saveState);
+        var foot=Split(left, Row(bulk.Gap(0,0,8), Btn("Сохранить",()=>SaveEditor(false)),
+            Space(7), Btn("К сценарию",()=>ShowPage("review"),true))).Gap(0,10);
         DockPanel.SetDock(foot,Dock.Bottom);
         pane.Children.Add(foot);
         if (editorHost.Parent is Panel old) old.Children.Remove(editorHost);
@@ -215,6 +249,7 @@ internal sealed partial class MainWindow : Window
         Action? action=key switch
         {
             Key.B=>ToggleRail,
+            Key.G when IsBattle => ()=>LocateParticipant(CurrentReport!),
             Key.K=>SearchAll,
             Key.S when editor!=null || current=="review" => ()=>
             {
@@ -301,6 +336,7 @@ internal sealed partial class MainWindow : Window
                     data.Resume(step || steps>1, stop, token);
                     if (token.IsCancellationRequested || data.Active==null) break;
                 }
+                data.KeepPause();
             });
             ResetReportFilters();
             ShowPage("report");
@@ -308,8 +344,20 @@ internal sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             data.ClearFailedRun();
-            ShowPage("review");
-            notice.Text = "Проверьте условия сценария";
+            try
+            {
+                if (!RecoverBattle())
+                {
+                    ShowPage("review");
+                    notice.Text = "Проверьте условия сценария";
+                }
+            }
+            catch (Exception recoveryError)
+            {
+                MessageBox.Show(this,recoveryError.GetBaseException().Message, "MP · Не удалось восстановить паузу");
+                _ = Dispatcher.InvokeAsync(Close);
+                return;
+            }
             MessageBox.Show(this,ex.GetBaseException().Message, "MP · Расчёт прерван");
         }
         finally

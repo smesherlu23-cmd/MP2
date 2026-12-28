@@ -59,6 +59,7 @@ internal sealed class Support
             schedule.Remove(f.Id);
             var prior = status[f.Id];
             var aircraft = prior.Aircraft!.Value;
+            bool crewReady = true;
             var defenders = world.Actors.Where(u => u.Point == f.Point && u.Side != f.Side &&
                 u.Active && !u.Busy && !u.EquipmentBroken && u.Ammo > 0 &&
                 Math.Max(u.Model.AirDefense, u.Gear?.AirDefense ?? 0) > 0).ToArray();
@@ -74,7 +75,9 @@ internal sealed class Support
                 {
                     int result = Chance.Pick(Chance.Key(world.Input.Seed, world.Now, "air-result", f.Id), 4);
                     aircraft = result switch { 0 or 1 => Machine.Damaged, 2 => Machine.Disabled, _ => Machine.Lost };
-                    if (result == 1)
+                    if (!world.Legacy && aircraft != Machine.Lost)
+                        crewReady = CheckOnBoard(f, prior.OnBoard!, effects);
+                    if (result == 1 && crewReady)
                     {
                         schedule[f.Id] = world.Now + f.DelaySeconds * 1000L;
                         status[f.Id] = prior with { State = "delayed", Aircraft = aircraft };
@@ -83,13 +86,14 @@ internal sealed class Support
                     }
                 }
             }
-            bool landed = aircraft is Machine.Intact or Machine.Damaged;
+            bool landed = crewReady && aircraft is Machine.Intact or Machine.Damaged;
             string state = landed ? "complete" : aircraft == Machine.Lost ? "lost" : "aborted";
             world.Log.Add(new(world.Now, "flight", f.Id, f.Aircraft, f.Point, state));
             foreach (var id in prior.OnBoard!)
             {
                 var u = world.Units[id];
-                if (aircraft != Machine.Lost && (!landed || u.Group == f.Crew)) continue;
+                bool crew = (world.Legacy ? u.Group : u.Initial.Id) == f.Crew;
+                if (aircraft != Machine.Lost && (!landed || crew)) continue;
                 u.Point = f.Point;
                 u.Offset = 0;
                 u.OnBoard = null;
@@ -107,6 +111,31 @@ internal sealed class Support
             if (f.Profile != null) Area(f.Id, f.Point, profiles[f.Profile], houses, effects);
         }
         return effects;
+    }
+
+    // Проверяем людей только при повреждении. Повторный вызов Tick после задержки
+    // не производит новых проверок. Последствия применятся вместе с другими событиями.
+    private bool CheckOnBoard(Flight flight, string[] people, List<Impact> effects)
+    {
+        int ready = 0;
+        foreach (var id in people)
+        {
+            var u = world.Units[id];
+            u.Point = flight.Point;
+            var check = Chance.Test(world.Rules, world.Rules.OnBoardInjuryChance, 0,
+                Chance.Key(world.Input.Seed, world.Now, "onboard-injury", flight.Id, id));
+            world.Log.Add(new(world.Now, "onboard-check", flight.Id, id, flight.Point,
+                check.Success ? "Ранение на борту" : "Без нового ранения", Check: check));
+            if (check.Success)
+            {
+                ulong key = Chance.Key(world.Input.Seed, world.Now, "onboard", flight.Id, id);
+                effects.Add(new(flight.Id, u, 1 + Chance.Pick(key, 2), key, true));
+            }
+            else if (u.Initial.Id == flight.Crew && u.Fit) ready++;
+        }
+        world.Log.Add(new(world.Now, "flight-crew", flight.Id, flight.Crew, flight.Point,
+            ready == 0 ? "Перевозка прервана, нет доступного экипажа" : "Членов экипажа в строю", ready));
+        return ready > 0;
     }
 
     private void Area(string source, string point, SupportProfile profile, Buildings houses, List<Impact> effects)

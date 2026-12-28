@@ -5,7 +5,9 @@ namespace MP.Engine;
 /// <summary>Один независимый расчёт. Step обрабатывает целиком ближайшую отметку времени.</summary>
 public sealed class Battle
 {
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
+    internal const string LegacyVersion = "0.2.0";
+    public static bool SupportsVersion(string engineVersion) => engineVersion is Version or LegacyVersion;
     private readonly World world;
     private readonly Orders orders;
     private readonly Movement movement;
@@ -20,13 +22,15 @@ public sealed class Battle
     private readonly List<EndReason> reasons = [];
     private bool initialized;
 
-    public Battle(Scenario scenario)
+    public Battle(Scenario scenario, string engineVersion = Version)
     {
-        world = new World(Snapshot(scenario));
+        if (!SupportsVersion(engineVersion))
+            throw new InvalidOperationException($"Для точного повтора нужен движок {engineVersion}.");
+        world = new World(Snapshot(scenario), engineVersion);
         orders = new(world);
         movement = new(world);
-        observation = new(world);
         encounters = new(world);
+        observation = new(world, encounters);
         actions = new(world, encounters);
         progress = new(world, encounters);
         support = new(world);
@@ -156,6 +160,6 @@ public sealed class Battle
         var report = new BattleReport(world.Input.Id, world.Input.Seed, world.Now, [.. reasons], sides,
             goals, [.. progress.Points.Values], units, [.. log], support.Report(), buildings.Report(),
             logistics.Stocks(), logistics.Inventory(), [.. observation.History]);
-        return new(Version, Snapshot(world.Input), report);
+        return new(world.EngineVersion, Snapshot(world.Input), report);
     }
 }

@@ -7,12 +7,11 @@ namespace MP.Desktop;
 
 internal sealed partial class MainWindow
 {
-    private readonly Border rail=new() { Background=ColorOf(Surface),BorderBrush=ColorOf(Line),BorderThickness=new(0,0,1,0) };
+    private readonly Border rail=new() { Background=ColorOf(Surface2),BorderBrush=ColorOf(Line),BorderThickness=new(0,0,1,0) };
     private readonly DockPanel toolsBar=new();
     private readonly StackPanel menu=new();
     private readonly TextBlock crumb=Label("",14,Ink,true);
     private readonly TextBlock pathLabel=Label("",12,Muted);
-    private readonly Dictionary<string,Button> nav=[];
     private Button back=null!, next=null!, undo=null!, redo=null!, create=null!, find=null!, expand=null!;
     private readonly Border commands=new();
     private readonly List<Place> trail=[];
@@ -24,7 +23,14 @@ internal sealed partial class MainWindow
     {
         public List<string> Stars {get;init;}=[];
         public List<string> Recent {get;init;}=[];
-        public List<string> Open {get;init;}=["scenarios","archive","forces"];
+        public List<string> Open {get;init;}=[];
+        public bool Light {get;set;}=true;
+        public int JournalDock {get;set;}
+        public bool ShowJournal {get;set;}=true;
+        public double JournalHeight {get;set;}=270;
+        public double JournalWidth {get;set;}=370;
+        public int Summary {get;set;}
+        public int PauseView {get;set;}
         public bool Tips {get;set;}=true;
         public bool HideSide {get;set;}
         public double SideWidth {get;set;}=253;
@@ -92,6 +98,7 @@ internal sealed partial class MainWindow
             catch (Exception e) when (e is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
             { prefs=new(); }
         }
+        Theme.SetLight(prefs.Light);
         WindowChrome.SetWindowChrome(this,new WindowChrome { CaptionHeight=51, GlassFrameThickness=new(0),
             CornerRadius=new(0), UseAeroCaptionButtons=false, ResizeBorderThickness=new(5) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width=new(253) });
@@ -126,7 +133,7 @@ internal sealed partial class MainWindow
         var body=new DockPanel();
         Grid.SetColumn(body,1);
         root.Children.Add(body);
-        var header=new Border { Height=52,Background=ColorOf("#262628"),BorderBrush=ColorOf(Line),BorderThickness=new(0,0,0,1) };
+        var header=new Border { Height=52,Background=ColorOf(Surface),BorderBrush=ColorOf(Line),BorderThickness=new(0,0,0,1) };
         DockPanel.SetDock(header,Dock.Top);
         body.Children.Add(header);
         void Maximize()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
@@ -150,7 +157,16 @@ internal sealed partial class MainWindow
         find=Tool("Найти (Ctrl+K)","\uE721",SearchAll);
         Button options=null!;
         options=Tool("Меню программы","\uE700",()=>AppMenu(options));
-        var buttons=Row(commands,create,Space(5),undo,redo,find,options);
+        Button themeButton=null!;
+        void SetTheme()
+        {
+            Theme.SetLight(prefs.Light);
+            themeButton.Content=Icon(prefs.Light?"\uE708":"\uE706",Muted);
+            themeButton.ToolTip=prefs.Light?"Включить тёмную тему":"Включить светлую тему";
+        }
+        themeButton=Tool("Переключить тему","",()=>{ prefs.Light=!prefs.Light; SetTheme(); SavePrefs(); });
+        SetTheme();
+        var buttons=Row(commands,create,Space(5),undo,redo,find,themeButton,options);
         WindowChrome.SetIsHitTestVisibleInChrome(buttons,true);
         DockPanel.SetDock(buttons,Dock.Right);
         toolsBar.Children.Add(buttons);
@@ -170,7 +186,7 @@ internal sealed partial class MainWindow
             page.Margin=compact?new(14,12,14,10):new(24,18,24,16);
             find.Width=compact?31:134;
             find.Content=compact?Icon("\uE721",Muted,15):PanelOf(
-                Row(Icon("\uE721",Muted,13),Space(6),Label("Поиск",12,Muted),Space(16),Label("Ctrl+K",12,Muted)),6,"#313133",6);
+                Row(Icon("\uE721",Muted,13),Space(6),Label("Поиск",12,Muted),Space(16),Label("Ctrl+K",12,Muted)),6,Surface2,6);
         };
         prefs.Zoom=Math.Clamp(prefs.Zoom,.8,2);
         void SetScale(double width,double height)
@@ -184,14 +200,13 @@ internal sealed partial class MainWindow
         void Fit()
         {
             var width=root.ActualWidth;
-            bool narrow=width<986 && !sideOverlay;
-            bool hidden=prefs.HideSide || narrow;
-            expand.Visibility=hidden?Visibility.Visible:Visibility.Collapsed;
+            bool overlay=sideOverlay && (IsBattle || width<986);
+            bool hidden=data.Active!=null || !overlay && (prefs.HideSide || width<986 || IsBattle);
+            expand.Visibility=hidden && data.Active==null?Visibility.Visible:Visibility.Collapsed;
             rail.Visibility=grip.Visibility=hidden?Visibility.Collapsed:Visibility.Visible;
             double size=Math.Clamp(prefs.SideWidth,200,Math.Max(200,width-805));
             brandName.Text=size<220?"Echelon":"Echelon Commander";
-            root.ColumnDefinitions[0].Width=new(hidden || sideOverlay && width<986 ? 0:size);
-            bool overlay=sideOverlay && width<986;
+            root.ColumnDefinitions[0].Width=new(hidden || overlay ? 0:size);
             Grid.SetColumnSpan(rail,overlay?2:1);
             rail.HorizontalAlignment=overlay?HorizontalAlignment.Left:HorizontalAlignment.Stretch;
             rail.Width=overlay?250:double.NaN;
@@ -210,7 +225,8 @@ internal sealed partial class MainWindow
     private Action fitRail=null!;
     private void ToggleRail()
     {
-        if (root.ActualWidth<986) { sideOverlay=!sideOverlay; prefs.HideSide=false; }
+        if (data.Active!=null) return;
+        if (IsBattle || root.ActualWidth<986) { sideOverlay=!sideOverlay; }
         else { sideOverlay=false; prefs.HideSide=!prefs.HideSide; }
         fitRail();
         SavePrefs();
@@ -245,12 +261,16 @@ internal sealed partial class MainWindow
         Command(list,"Сохранить копию JSON…",SaveCopy);
         Command(list,"Найти…",SearchAll,"Ctrl+K");
         list.Items.Add(new Separator());
-        Command(list,rail.IsVisible?"Скрыть боковую панель":"Показать боковую панель",ToggleRail,"Ctrl+B");
+        Command(list,rail.IsVisible?"Скрыть боковую панель":"Показать боковую панель",ToggleRail,"Ctrl+B",data.Active==null);
         Command(list,"Увеличить",()=>Zoom(.1),"Ctrl++");
         Command(list,"Уменьшить",()=>Zoom(-.1),"Ctrl+−");
         Command(list,"Сбросить масштаб",()=>Zoom(0),"Ctrl+0");
         list.Items.Add(new Separator());
-        Command(list,"Общая статистика",Statistics);
+        Command(list,"Вид экрана боя…",BoardOptions);
+        Command(list,"Схема сценария…",OpenMapEditor,enabled:data.Active==null);
+        Command(list,"Конструктор бойцов…",()=>OpenDesigner(),enabled:data.Active==null);
+        Command(list,"Сравнить варианты…",()=>CompareVariants(data.RunId),enabled:data.Active==null);
+        Command(list,"Общая статистика",Statistics,enabled:data.Active==null);
         Command(list,"Проект и резервные копии",()=>ShowPage("project"),enabled:data.Active==null);
         Command(list,"Справка",()=>ShowPage("help"),enabled:data.Active==null);
         list.IsOpen=true;
@@ -331,7 +351,6 @@ internal sealed partial class MainWindow
         b.Padding=new Thickness(9,6,6,6);
         b.IsEnabled=data.Active==null;
         b.Background=name==SectionOf(current)?ColorOf(Selected):Brushes.Transparent;
-        nav[name]=b;
         return b;
     }
 
@@ -345,6 +364,7 @@ internal sealed partial class MainWindow
         undo.IsEnabled=data.CanUndo;
         redo.IsEnabled=data.CanRedo;
         undo.Visibility=redo.Visibility=IsBattle?Visibility.Collapsed:Visibility.Visible;
+        create.Visibility=paused?Visibility.Collapsed:Visibility.Visible;
         create.IsEnabled=!paused;
         crumb.Text=IsBattle ? data.Source.Id : editor!=null ? forms[current] : current=="review" ? data.Draft.Id : sections[current];
         crumb.ToolTip=crumb.Text;
@@ -353,8 +373,13 @@ internal sealed partial class MainWindow
             current=="review"?"Сценарии":"";
         pathLabel.Visibility=pathLabel.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
         commands.Child=null;
-        if (current is "units" or "forces" or "rulesets")
-            commands.Child=LinkButton("К сценарию",()=>ShowPage("review")).Gap(0,0,8);
+        if (!paused && (IsBattle || current is "units" or "forces" or "rulesets"))
+            commands.Child=LinkButton("К черновику",()=>ShowPage("review")).Gap(0,0,8);
+        if (paused)
+        {
+            menu.Children.Clear();
+            return;
+        }
         var all=Objects();
         string? activeKey=ActiveKey(all);
         if (activeKey!=null && activeKey!="live" && prefs.Recent.FirstOrDefault()!=activeKey)
@@ -373,12 +398,11 @@ internal sealed partial class MainWindow
         {
             bool selected=item.Key==activeKey && !highlighted;
             highlighted|=selected;
-            var title=Label(item.Title,13,selected?Ink:"#D3D3D7",selected);
+            var title=Label(item.Title,13,Ink,selected);
             var contents=new DockPanel();
             contents.Children.Add(Icon(item.Icon,Steel,14).Gap(0,0,8));
             contents.Children.Add(title);
             var b=Flat(item.Title,contents,()=>OpenObject(item));
-            b.IsEnabled=!paused || item.Key=="live";
             b.ToolTip=item.Title+"\n"+item.Detail;
             b.Padding=new Thickness(nested?29:9,5,6,5);
             b.Background=selected?ColorOf(Selected):Brushes.Transparent;
@@ -392,7 +416,9 @@ internal sealed partial class MainWindow
             var arrow=Tool(open?"Свернуть":"Развернуть",open?"\uE70D":"\uE76C",()=>
             {
                 if (!prefs.Open.Remove(key)) prefs.Open.Add(key);
+                bool overlay=sideOverlay;
                 SavePrefs(); UpdateRail();
+                if (overlay) { sideOverlay=true; fitRail(); }
             },10);
             arrow.Width=21;
             var count=Label(objects.Length.ToString(),12,Muted);
@@ -401,13 +427,10 @@ internal sealed partial class MainWindow
             title.Children.Add(Label(sections[key],14,Ink,true));
             var btn=Flat(sections[key],Split(title,count),()=>ShowPage(key));
             btn.Padding=new Thickness(3,5,4,5);
-            btn.IsEnabled=!paused;
-            nav[key]=btn;
             var block=new DockPanel();
             block.Children.Add(arrow);
             var add=plus==null?Space(23):Tool("Создать · "+sections[key],"\uE710",plus,12);
             add.Width=23;
-            add.IsEnabled=!paused;
             DockPanel.SetDock(add,Dock.Right);
             block.Children.Add(add);
             block.Children.Add(btn);
@@ -420,7 +443,6 @@ internal sealed partial class MainWindow
             {
                 var more=LinkButton($"Ещё {objects.Length-6}…",()=>ShowPage(key));
                 more.HorizontalAlignment=HorizontalAlignment.Left;
-                more.IsEnabled=!paused;
                 menu.Children.Add(more.Gap(21));
             }
         }
@@ -431,14 +453,46 @@ internal sealed partial class MainWindow
             Heading(caption);
             foreach (var item in found) RowOf(item);
         }
-        ShortList("Избранное",prefs.Stars);
-        Heading("Игра");
+        void ActionRow(string title,string icon,Action run)
+        {
+            var b=Flat(title,Row(Icon(icon,Blue),Space(10),Label(title,14,Ink)),run);
+            b.Padding=new Thickness(10,7,5,7);
+            menu.Children.Add(b);
+        }
+        Heading("Проект");
         Section("scenarios","\uE8A5",()=>NewBattle());
-        Section("archive","\uE81C",null);
+        Route("roster","Постоянный состав","\uE77B");
         Heading("Подготовка");
-        Section("forces","\uE716",()=>ShowPage("groups",add:true));
+        var active=Label(data.Draft.Id,14,Accent,true);
+        var summary=Label($"{SizeText(data.Draft)}  ·  {Duration(data.Draft.LimitSeconds)}",12,Muted);
+        var review=Flat(data.Draft.Id,Stack(active,summary.Gap(0,4)),()=>ShowPage("review"));
+        review.ToolTip="Открыть подготовку  ·  "+data.Draft.Id;
+        review.Padding=new Thickness(10,10,10,10);
+        review.Background=ColorOf(current=="review"?Selected:Surface);
+        menu.Children.Add(review.Gap(0,4,0,7));
+        void Route(string id,string title,string glyph)
+        {
+            var b=Flat(title,Row(Icon(glyph,Steel),Space(10),Label(title,14,Ink,true)),()=>ShowPage(id));
+            b.Padding=new Thickness(10,7,5,7);
+            b.Background=current==id?ColorOf(Selected):Brushes.Transparent;
+            menu.Children.Add(b);
+        }
+        ActionRow("Схема сценария","\uE707",OpenMapEditor);
+        Route("field","Местность","\uE81E");
+        Route("groups","Состав сторон","\uE716");
+        ActionRow("Конструктор бойцов","\uE790",()=>OpenDesigner());
+        Route("orders","Приказы и задачи","\uE8FD");
+        Route("support","Поддержка","\uE90F");
+        ActionRow("Редактор правил","\uE9E9",OpenRuleStudio);
+        Heading("Бои и аналитика");
+        Section("archive","\uE81C",null);
+        ActionRow("Сравнить варианты","\uE8FD",()=>CompareVariants());
+        ActionRow("Статистика","\uE9D2",Statistics);
+        Heading("Библиотека");
+        Route("forces","Каталог групп","\uE8FD");
         Section("units","\uE8A9",()=>ShowPage("models",add:true));
         Section("rulesets","\uE82D",null);
+        ShortList("Избранное",prefs.Stars);
         ShortList("Недавние",prefs.Recent.Where(k=>k!=activeKey && !prefs.Stars.Contains(k)).ToList());
     }
 }

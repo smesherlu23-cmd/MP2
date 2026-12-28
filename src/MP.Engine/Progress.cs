@@ -93,6 +93,8 @@ internal sealed class Progress(World world, Encounters encounters)
 
     internal GoalResult Evaluate(Objective goal)
     {
+        // Сохранённые варианты 0.2.0 применяли флаг ко всем измеримым задачам.
+        bool strict = goal.Strict && (goal.Goal == Goal.Arrive || world.Legacy);
         int actual, required;
         switch (goal.Goal)
         {
@@ -108,17 +110,17 @@ internal sealed class Progress(World world, Encounters encounters)
             case Goal.Preserve:
                 var units = initial.TryGetValue(goal.Id, out var assigned) ? assigned :
                     world.Actors.Where(u => u.Side == goal.Side && (goal.Group == null || goal.Group == u.Group)).ToArray();
-                required = goal.Strict ? units.Length : goal.Required ?? units.Length;
+                required = strict ? units.Length : goal.Required ?? units.Length;
                 actual = units.Count(u => goal.Goal == Goal.Preserve ?
                     (u.Available || u.Withdrawn && u.Fit && !u.Lost) :
                     (u.Available || u.Withdrawn) && u.AtGoal && u.Point == goal.Points![0]);
-                if (goal.Goal == Goal.Arrive && goal.Strict && goal.Group != null && world.FailedGroups.Contains(goal.Group))
+                if (goal.Goal == Goal.Arrive && strict && goal.Group != null && world.FailedGroups.Contains(goal.Group))
                     return new(goal.Id, goal.Side, goal.Goal, actual, required, Outcome.Failure);
                 break;
             default:
                 return new(goal.Id, goal.Side, goal.Goal, 0, 0, Outcome.ForGM);
         }
         return new(goal.Id, goal.Side, goal.Goal, actual, required,
-            actual >= required && required > 0 ? Outcome.Success : actual > 0 && !goal.Strict ? Outcome.Partial : Outcome.Failure);
+            actual >= required && required > 0 ? Outcome.Success : actual > 0 && !strict ? Outcome.Partial : Outcome.Failure);
     }
 }

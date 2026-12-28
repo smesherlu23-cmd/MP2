@@ -102,7 +102,9 @@ public sealed partial class Editor
         switch (item)
         {
             case RuleSet:
-                Disclosure("Погода и наблюдение", false, "Weather", "Light", "Conditions", "Observation", "MovingBonus", "LargeGroup");
+                Disclosure("Погода и наблюдение", false, "Weather", "Light", "Conditions", "Observation", "MovingBonus",
+                    "LargeGroup", "VisibleBonus", "WatchBonus", "WatchSeconds");
+                Disclosure("Воздушные задания", false, "OnBoardInjuryChance");
                 Disclosure("Время действий и работа служб", false, "IntervalSeconds", "ActionSeconds", "ReportSeconds", "ServiceSeconds", "WoundPenalty");
                 break;
             case Flight:
@@ -123,6 +125,7 @@ public sealed partial class Editor
                 break;
             case Objective task:
                 var kind = (ComboBox)((Grid)form["Goal"]).Children[1];
+                var strict = (CheckBox)form["Strict"];
                 void GoalFields()
                 {
                     if (kind.SelectedItem is not Choice { Value: Goal goal }) return;
@@ -137,11 +140,12 @@ public sealed partial class Editor
                     void Show(string key, bool visible) => form[key].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
                     Show("Points", goal is Goal.Control or Goal.Hold or Goal.Arrive || task.Points?.Length > 0);
                     Show("Group", goal is Goal.Arrive or Goal.Preserve || task.Group != null);
-                    Show("Required", goal is Goal.Arrive or Goal.Preserve || task.Required != null);
+                    Show("Required", goal == Goal.Arrive ? strict.IsChecked != true : goal == Goal.Preserve || task.Required != null);
                     Show("UntilSeconds", goal == Goal.Hold || task.UntilSeconds != null);
-                    Show("Strict", goal != Goal.Narrative || task.Strict);
+                    Show("Strict", goal == Goal.Arrive);
                 }
                 kind.SelectionChanged += (_, _) => GoalFields();
+                strict.Click += (_, _) => GoalFields();
                 GoalFields();
                 break;
             case Order order:

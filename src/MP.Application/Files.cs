@@ -56,18 +56,19 @@ public static class Files
         return scenario;
     }
 
-    public static RunRecord Replay(RunRecord saved)
+    public static RunRecord Replay(RunRecord saved) => Replay(saved, default);
+
+    public static RunRecord Replay(RunRecord saved, CancellationToken token)
     {
-        if (saved.EngineVersion != Battle.Version)
-            throw new InvalidOperationException($"Для точного повтора нужен движок {saved.EngineVersion}.");
-        var battle = new Battle(saved.Scenario);
+        var battle = new Battle(saved.Scenario, saved.EngineVersion);
         RunRecord repeat;
         if (saved.Report.Reasons.Contains(EndReason.GameMaster))
         {
-            do { battle.Step(); } while (!battle.Finished && battle.TimeMs < saved.Report.TimeMs);
+            do { token.ThrowIfCancellationRequested(); battle.Step(); } while (!battle.Finished && battle.TimeMs < saved.Report.TimeMs);
             repeat = battle.Stop();
         }
-        else repeat = battle.Run();
+        else repeat = battle.Run(token);
+        token.ThrowIfCancellationRequested();
 
         if (Write(repeat.Report) != Write(saved.Report))
             throw new InvalidDataException("Сохранённый отчёт не совпал с повторным расчётом.");

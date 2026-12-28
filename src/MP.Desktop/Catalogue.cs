@@ -164,6 +164,8 @@ internal sealed partial class MainWindow
         if (item.Key=="live") return;
         var list=new ContextMenu();
         Command(list,"Открыть",()=>OpenObject(item),"Enter");
+        if (item.Section=="units" && item.Index is int sample)
+            Command(list,"Конструктор бойцов…",()=>OpenDesigner(sample));
         Command(list,"Быстрый просмотр",()=>QuickLook(item),"Пробел");
         if (item.Section is "scenarios" or "forces" or "units")
         {
@@ -194,7 +196,7 @@ internal sealed partial class MainWindow
         {
             "scenarios"=>Row(Btn("Открыть файл…",Open),Space(7),Btn("Новый сценарий",()=>NewBattle(),true,"\uE710")),
             "forces"=>Row(Btn("Состав проекта",()=>ShowPage("roster")),Space(7),Btn("Новые силы",()=>ShowPage("groups",add:true),true,"\uE710")),
-            "units"=>Row(Btn("Оснащение",()=>ShowPage("gear")),Space(7),Btn("Новый шаблон",()=>ShowPage("models",add:true),true,"\uE710")),
+            "units"=>Row(Btn("Конструктор",()=>OpenDesigner()),Space(7),Btn("Оснащение",()=>ShowPage("gear")),Space(7),Btn("Новый шаблон",()=>ShowPage("models",add:true),true,"\uE710")),
             _=>Row(Btn("Открыть правила",()=>ShowPage("rules"),true))
         };
         var note=section switch
@@ -307,6 +309,11 @@ internal sealed partial class MainWindow
             items.Add((p.Id,"Оснащение",()=>ShowPage("gear",index:i)));
         foreach(var (p,i) in data.Draft.Objectives.Select((p,i)=>(p,i)))
             items.Add((p.Id,"Задача  ·  "+p.Side,()=>ShowPage("goals",index:i)));
+        items.Add(("Схема сценария","Команда",OpenMapEditor));
+        items.Add(("Конструктор бойцов","Команда",()=>OpenDesigner()));
+        items.Add(("Редактор правил","Команда",OpenRuleStudio));
+        items.Add(("Сравнить варианты","Команда",()=>CompareVariants()));
+        items.Add(("Вид экрана боя","Команда",BoardOptions));
         items.Add(("Создать сценарий","Команда",()=>NewBattle()));
         items.Add(("Открыть файл…","Команда",Open));
         items.Add(("Общая статистика","Команда",Statistics));

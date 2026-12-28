@@ -5,8 +5,7 @@ namespace MP.Desktop;
 internal sealed partial class MainWindow
 {
     private Action? toggleBattleJournal;
-    private double journalWidth = 370;
-    private bool showBattleJournal = true, showJournalFilters;
+    private bool showJournalFilters;
     private int inspectorLevel;
     private string inspectorQuery = "";
     private string? inspectorType;
@@ -22,50 +21,121 @@ internal sealed partial class MainWindow
         expandJournal=showJournalFilters=false;
     }
 
+    private void BoardOptions()
+    {
+        var win=Dialog("Вид экрана боя");
+        var dock=Choices(["Справа","Слева","Снизу"],Math.Clamp(prefs.JournalDock,0,2),double.NaN);
+        var summary=Choices(["Над схемой","Под схемой","Только на вкладке задач"],Math.Clamp(prefs.Summary,0,2),double.NaN);
+        var journal=new CheckBox { Content="Показывать журнал", IsChecked=prefs.ShowJournal };
+        var defaultView=Choices(["Схема","Задачи","Таблицы","Графики"],Math.Clamp(prefs.PauseView,0,3),double.NaN);
+        var apply=Btn("Применить",()=>
+        {
+            prefs.JournalDock=dock.SelectedIndex;
+            prefs.Summary=summary.SelectedIndex;
+            prefs.ShowJournal=journal.IsChecked==true;
+            prefs.PauseView=defaultView.SelectedIndex;
+            SavePrefs();
+            win.DialogResult=true;
+        },true);
+        var cancel=Btn("Отмена",()=>win.DialogResult=false);
+        cancel.IsCancel=true;
+        win.Content=Stack(Label("Расположение панелей",19,Ink,true),
+            Field("Начальный вид на паузе",defaultView).Gap(0,16),
+            Field("Показатели сторон и задачи",summary).Gap(0,12),
+            Field("Положение журнала",dock).Gap(0,12),journal.Gap(0,13),
+            ProjectNote("Перетащите границу журнала для изменения размера. Двойной щелчок вернёт исходный размер.").Gap(0,12),
+            Split(Space(),Row(cancel,Space(8),apply)).Gap(0,18)).Gap(20,18,20,18);
+        ((FrameworkElement)win.Content).Width=Math.Min(395,SystemParameters.WorkArea.Width-60);
+        if (win.ShowDialog()!=true) return;
+        if (current=="report")
+        {
+            reportTab=InitialView;
+            ShowPage(current);
+        }
+    }
+
+    private int InitialView => prefs.PauseView switch { 1=>-1,2=>0,3=>-2,_=>-3 };
+
     private FrameworkElement WithJournal(FrameworkElement main, BattleReport report, Button toggle)
     {
-        const double minimum=304;
         var grid=new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
-        var right = new ColumnDefinition { Width=new GridLength(journalWidth) };
-        grid.ColumnDefinitions.Add(right);
-        var splitter=new GridSplitter { ResizeDirection=GridResizeDirection.Columns,
-            ResizeBehavior=GridResizeBehavior.PreviousAndNext, HorizontalAlignment=HorizontalAlignment.Stretch,
-            Width=6, Background=Brushes.Transparent, Cursor=Cursors.SizeWE,
-            ToolTip="Перетащите, чтобы изменить ширину журнала. Двойной щелчок вернёт исходную ширину." };
+        bool left=prefs.JournalDock==1, bottom=prefs.JournalDock==2;
+        int outside=left?0:2, work=left?2:0;
+        var col=new ColumnDefinition();
+        var row=new RowDefinition();
+        if (bottom)
+        {
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+            grid.RowDefinitions.Add(row);
+        }
+        else
+        {
+            grid.ColumnDefinitions.Add(left?col:new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            grid.ColumnDefinitions.Add(left?new ColumnDefinition():col);
+        }
+        var splitter=new GridSplitter {
+            ResizeDirection=bottom?GridResizeDirection.Rows:GridResizeDirection.Columns,
+            ResizeBehavior=GridResizeBehavior.PreviousAndNext,
+            HorizontalAlignment=HorizontalAlignment.Stretch, VerticalAlignment=VerticalAlignment.Stretch,
+            Width=bottom?double.NaN:9,Height=bottom?9:double.NaN,
+            Background=Brushes.Transparent,Cursor=bottom?Cursors.SizeNS:Cursors.SizeWE,
+            ToolTip="Потяните границу журнала. Двойной щелчок вернёт исходный размер." };
         var journal=JournalInspector(report);
-        Grid.SetColumn(splitter,1);
-        Grid.SetColumn(journal,2);
+        if (bottom) { Grid.SetRow(splitter,1); Grid.SetRow(journal,2); }
+        else { Grid.SetColumn(splitter,1); Grid.SetColumn(journal,outside); }
         grid.Children.Add(main);
         grid.Children.Add(splitter);
         grid.Children.Add(journal);
         bool narrow=false, peek=false;
         void Arrange()
         {
-            double width=grid.ActualWidth;
-            if (width<=0) return;
-            narrow=width<870;
+            double extent=bottom?grid.ActualHeight:grid.ActualWidth;
+            if (extent<=0) return;
+            narrow=extent<(bottom?510:870);
             if (!narrow) peek=false;
-            bool open=narrow?peek:showBattleJournal;
-            Grid.SetColumnSpan(main,narrow ? 3 : 1);
-            main.Margin=new Thickness(0,0,!narrow && open ? 6 : 0,0);
-            right.MinWidth=open ? minimum : 0;
-            right.MaxWidth=open ? Math.Max(minimum,Math.Min(760,narrow?width*.9:width-522)) : 0;
-            right.Width=new GridLength(open?Math.Clamp(journalWidth,minimum,right.MaxWidth):0);
-            journal.Visibility=splitter.Visibility=open ? Visibility.Visible : Visibility.Collapsed;
+            bool open=narrow?peek:prefs.ShowJournal;
+            double min=bottom?245:304;
+            double maximum=Math.Max(min,Math.Min(760,narrow?extent*.92:extent-(bottom?240:522)));
+            double size=open?Math.Clamp(bottom?prefs.JournalHeight:prefs.JournalWidth,min,maximum):0;
+            if (bottom)
+            {
+                Grid.SetRowSpan(main,narrow?3:1);
+                row.MinHeight=open?min:0;
+                row.MaxHeight=open?maximum:0;
+                row.Height=new GridLength(size);
+            }
+            else
+            {
+                Grid.SetColumn(main,narrow?0:work);
+                Grid.SetColumnSpan(main,narrow?3:1);
+                col.MinWidth=open?min:0;
+                col.MaxWidth=open?maximum:0;
+                col.Width=new GridLength(size);
+            }
+            journal.Visibility=splitter.Visibility=open?Visibility.Visible:Visibility.Collapsed;
             toggle.Background=ColorOf(open?Selected:Surface2);
             toggle.ToolTip=(open?"Скрыть":"Показать")+" журнал   ·   Ctrl+Alt+I";
             System.Windows.Automation.AutomationProperties.SetItemStatus(toggle,open?"Открыт":"Закрыт");
         }
+        void StoreSize()
+        {
+            if (bottom) prefs.JournalHeight=row.ActualHeight;
+            else prefs.JournalWidth=col.ActualWidth;
+            SavePrefs();
+        }
         grid.SizeChanged+=(_,_)=>Arrange();
-        splitter.DragCompleted+=(_,_)=>journalWidth=right.ActualWidth;
-        splitter.KeyUp+=(_,_)=>journalWidth=right.ActualWidth;
-        splitter.MouseDoubleClick+=(_,_)=>{ journalWidth=370; Arrange(); };
+        splitter.DragCompleted+=(_,_)=>StoreSize();
+        splitter.KeyUp+=(_,_)=>StoreSize();
+        splitter.MouseDoubleClick+=(_,_)=>{
+            if (bottom) prefs.JournalHeight=270; else prefs.JournalWidth=370;
+            Arrange(); SavePrefs();
+        };
         void Toggle()
         {
             if (narrow) peek=!peek;
-            else showBattleJournal=!showBattleJournal;
+            else { prefs.ShowJournal=!prefs.ShowJournal; SavePrefs(); }
             Arrange();
         }
         toggleBattleJournal=Toggle;

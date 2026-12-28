@@ -1,10 +1,10 @@
 <UserControl x:Class="MP.Desktop.Editor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    FontSize="14" Foreground="#ECECEE" UseLayoutRounding="True">
+    FontSize="14" Foreground="{DynamicResource MP.Ink}" UseLayoutRounding="True">
     <UserControl.Resources>
         <Style x:Key="Entry" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#ECECEE"/>
+            <Setter Property="Foreground" Value="{DynamicResource MP.Ink}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="9,5"/>
             <Setter Property="Margin" Value="0,1"/>
@@ -12,21 +12,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}"
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}"
                                 BorderThickness="1" BorderBrush="Transparent">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#38383B"/>
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource MP.Surface2}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#463B2B"/>
-                                <Setter Property="Foreground" Value="#E8B660"/>
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource MP.Selected}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource MP.Accent}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Row" Property="BorderBrush" Value="#85C4FF"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource MP.Blue}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -35,7 +35,7 @@
         </Style>
         <Style x:Key="Segment" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="12,4"/>
-            <Setter Property="Foreground" Value="#C8C8CD"/>
+            <Setter Property="Foreground" Value="{DynamicResource MP.Muted}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -47,16 +47,16 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Tab" Property="Background" Value="#49494D"/>
+                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource MP.Outline}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Tab" Property="Background" Value="#5C5C60"/>
-                                <Setter TargetName="Tab" Property="BorderBrush" Value="#5C5C60"/>
-                                <Setter Property="Foreground" Value="#ECECEE"/>
+                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource MP.Selected}"/>
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource MP.Selected}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource MP.Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Tab" Property="BorderBrush" Value="#85C4FF"/>
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource MP.Blue}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -64,7 +64,7 @@
             </Setter>
         </Style>
         <Style TargetType="ListBox">
-            <Setter Property="Foreground" Value="#ECECEE"/>
+            <Setter Property="Foreground" Value="{DynamicResource MP.Ink}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -80,13 +80,13 @@
             <Button x:Name="Properties" DockPanel.Dock="Right" Click="ToggleProperties" Padding="10,4" Margin="8,0,0,0"
                     ToolTip="Показать или скрыть свойства (Ctrl+Alt+I)" AutomationProperties.Name="Свойства">
                 <StackPanel Orientation="Horizontal">
-                    <Border Width="15" Height="13" BorderThickness="1" CornerRadius="2" BorderBrush="#ECECEE" Margin="0,0,7,0" VerticalAlignment="Center">
-                        <Border Width="5" HorizontalAlignment="Right" BorderThickness="1,0,0,0" BorderBrush="#ECECEE"/>
+                    <Border Width="15" Height="13" BorderThickness="1" CornerRadius="2" BorderBrush="{DynamicResource MP.Ink}" Margin="0,0,7,0" VerticalAlignment="Center">
+                        <Border Width="5" HorizontalAlignment="Right" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource MP.Ink}"/>
                     </Border>
                     <TextBlock Text="Свойства" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <Border Background="#313133" CornerRadius="7" Padding="2" HorizontalAlignment="Left">
+            <Border Background="{DynamicResource MP.Surface2}" CornerRadius="7" Padding="2" HorizontalAlignment="Left">
                 <ListBox x:Name="Sections" SelectionChanged="SectionChanged" DisplayMemberPath="Title"
                          ItemContainerStyle="{StaticResource Segment}" AutomationProperties.Name="Разделы редактора"
                          ScrollViewer.VerticalScrollBarVisibility="Disabled">
@@ -102,21 +102,22 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition x:Name="PropertiesColumn"/>
             </Grid.ColumnDefinitions>
-            <Border x:Name="Records" Background="#2A2A2C" CornerRadius="10" BorderBrush="#404043" BorderThickness="1" Padding="10">
+            <Border x:Name="Records" Background="{DynamicResource MP.Surface}" CornerRadius="10" BorderBrush="{DynamicResource MP.Line}" BorderThickness="1" Padding="10">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <DockPanel Margin="4,0,0,9">
                             <Button DockPanel.Dock="Right" Content="＋" Click="AddClicked" Padding="7,2"
-                                    Foreground="#ECECEE" FontSize="16" AutomationProperties.Name="Добавить запись"
+                                    Foreground="{DynamicResource MP.Ink}" FontSize="16" AutomationProperties.Name="Добавить запись"
                                     ToolTip="Добавить запись (Insert)" Margin="6,0,0,0"/>
-                            <Border x:Name="ViewModes" DockPanel.Dock="Right" Background="#3A3A3D" CornerRadius="7" Padding="2">
+                            <Border x:Name="ViewModes" DockPanel.Dock="Right" Background="{DynamicResource MP.Line}" CornerRadius="7" Padding="2">
                                 <ListBox x:Name="Views" SelectionChanged="ViewChanged" ItemContainerStyle="{StaticResource Segment}"
                                          AutomationProperties.Name="Вид подразделений" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                                     <ListBox.ItemsPanel>
                                         <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                                     </ListBox.ItemsPanel>
-                                    <ListBoxItem Content="Схема" Padding="8,3"/>
-                                    <ListBoxItem Content="Список" Padding="8,3"/>
+                                    <ListBoxItem Content="Дерево" Padding="7,3" ToolTip="Сторона, игрок, отряд и группы"/>
+                                    <ListBoxItem Content="Таблица" Padding="7,3" ToolTip="Сортировка и выделение групп с Ctrl или Shift"/>
+                                    <ListBoxItem Content="Карточки" Padding="7,3" ToolTip="Изображения, численность и расположение"/>
                                 </ListBox>
                             </Border>
                             <TextBlock x:Name="ListTitle" FontSize="15" VerticalAlignment="Center"
@@ -126,9 +127,9 @@
                             <TextBox x:Name="Filter" TextChanged="SearchChanged" Padding="30,5,8,5" AutomationProperties.Name="Поиск по списку"
                                      ToolTip="Поиск в текущем разделе (Ctrl+F). Очистить поиск — Esc."/>
                             <TextBlock Text="&#xE721;" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                                       FontFamily="Segoe MDL2 Assets" Foreground="#A8A8AD" FontSize="13"/>
+                                       FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource MP.Muted}" FontSize="13"/>
                             <TextBlock Text="Поиск" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                                       Foreground="#A8A8AD" FontSize="13">
+                                       Foreground="{DynamicResource MP.Muted}" FontSize="13">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -145,7 +146,10 @@
                     <DockPanel DockPanel.Dock="Bottom" Margin="3,9,0,0">
                         <Button Content="•••" x:Name="Actions" DockPanel.Dock="Right" Padding="9,2" Click="OpenActions"
                                 AutomationProperties.Name="Действия с записью" ToolTip="Действия с выбранной записью"/>
-                        <TextBlock x:Name="RowCount" Foreground="#A8A8AD" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <Button Content="Изменить строку" DockPanel.Dock="Right" Padding="8,3" Margin="0,0,6,0"
+                                Visibility="{Binding Visibility,ElementName=ForceTableHost}" IsEnabled="{Binding IsEnabled,ElementName=Actions}"
+                                Click="EditGroupRowClicked" ToolTip="Позиция, прибытие, игрок и отряд · Enter или двойной щелчок по строке"/>
+                        <TextBlock x:Name="RowCount" Foreground="{DynamicResource MP.Muted}" FontSize="12" TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" Margin="0,0,6,0"/>
                     </DockPanel>
                     <Grid>
@@ -156,12 +160,16 @@
                                 <DataTemplate>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
-                                        <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="#B6B6BB" FontWeight="Normal"
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource MP.Muted}" FontWeight="Normal"
                                                    TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Subtitle}"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Border x:Name="ForceTableHost" Visibility="Collapsed"/>
+                        <Border x:Name="ForceCardsHost" Visibility="Collapsed"/>
+                        <TextBlock x:Name="NoGroups" Visibility="Collapsed" TextWrapping="Wrap" Margin="8,10"
+                                   Foreground="{DynamicResource MP.Muted}" HorizontalAlignment="Center"/>
                         <ScrollViewer x:Name="ChartScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Оргсхема сил">
                             <UniformGrid x:Name="Chart" Columns="2" VerticalAlignment="Top"/>
@@ -172,11 +180,11 @@
             <GridSplitter x:Name="Divider" Grid.Column="1" Width="10" Background="Transparent" HorizontalAlignment="Stretch"
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="Изменить ширину свойств"
                           AutomationProperties.Name="Ширина панели свойств"/>
-            <Border x:Name="FormCard" Grid.Column="2" Background="#2A2A2C" CornerRadius="10" BorderBrush="#404043"
+            <Border x:Name="FormCard" Grid.Column="2" Background="{DynamicResource MP.Surface}" CornerRadius="10" BorderBrush="{DynamicResource MP.Line}"
                     BorderThickness="1" Padding="14,13,3,7">
                 <DockPanel>
                     <TextBlock x:Name="Feedback" DockPanel.Dock="Bottom" Margin="2,6,10,5" TextWrapping="Wrap" FontSize="13"
-                               Visibility="Collapsed" Foreground="#FF7593" AutomationProperties.LiveSetting="Assertive"/>
+                               Visibility="Collapsed" Foreground="{DynamicResource MP.Danger}" AutomationProperties.LiveSetting="Assertive"/>
                     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="2,0,11,14">
                             <DockPanel>
@@ -184,8 +192,11 @@
                                         Padding="8,4" Visibility="Collapsed" Margin="6,0,0,0" ToolTip="Создать группу с выбранным шаблоном"/>
                                 <TextBlock x:Name="FormTitle" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock x:Name="Hint" Margin="0,4,0,10" TextWrapping="Wrap" Foreground="#A8A8AD" FontSize="13"/>
-                            <Border Background="#464649" Height="1" Margin="0,0,0,7"/>
+                            <TextBlock x:Name="Hint" Margin="0,4,0,10" TextWrapping="Wrap" Foreground="{DynamicResource MP.Muted}" FontSize="13"/>
+                            <Border Background="{DynamicResource MP.Outline}" Height="1" Margin="0,0,0,7"/>
+                            <Button x:Name="DesignerButton" Content="Конструктор шаблона" Click="OpenDesigner"
+                                    Visibility="Collapsed" HorizontalAlignment="Left" Padding="11,6" Margin="0,4,0,9"
+                                    ToolTip="Редактировать шаблон и его оснащение в конструкторе"/>
                             <StackPanel x:Name="Fields"/>
                         </StackPanel>
                     </ScrollViewer>

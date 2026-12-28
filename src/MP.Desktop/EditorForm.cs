@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32;
 
 namespace MP.Desktop;
 
@@ -14,7 +13,7 @@ public sealed partial class Editor
 
     private static TextBlock Label(string value) => new()
     {
-        Text = value, Foreground = ColorOf("#C9C9CF"),
+        Text = value, Foreground = ColorOf(Muted),
         FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -394,25 +393,10 @@ public sealed partial class Editor
         var line = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
         line.Children.Add(Small("Выбрать фото…", () =>
         {
-            var dialog = new OpenFileDialog { Filter = "Изображение|*.png;*.jpg;*.jpeg", Title = "Фото образца" };
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             try
             {
-                if (new FileInfo(dialog.FileName).Length > 16 * 1024 * 1024)
-                    throw new ArgumentException("Размер исходного фото не должен превышать 16 МБ.");
-                using var source = File.OpenRead(dialog.FileName);
-                var decoder = BitmapDecoder.Create(source, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                var frame = decoder.Frames[0];
-                if ((long)frame.PixelWidth * frame.PixelHeight > 40_000_000)
-                    throw new ArgumentException("Выберите изображение до 40 мегапикселей.");
-                double scale = Math.Min(1, 960d / Math.Max(frame.PixelWidth, frame.PixelHeight));
-                BitmapSource normalized = scale == 1 ? frame : new TransformedBitmap(frame, new ScaleTransform(scale, scale));
-                using var buffer = new MemoryStream();
-                BitmapEncoder encoder = decoder is PngBitmapDecoder ? new PngBitmapEncoder() : new JpegBitmapEncoder { QualityLevel = 88 };
-                encoder.Frames.Add(BitmapFrame.Create(normalized));
-                encoder.Save(buffer);
-                string mime = encoder is PngBitmapEncoder ? "png" : "jpeg";
-                value = $"data:image/{mime};base64,{Convert.ToBase64String(buffer.ToArray())}";
+                if (ChoosePicture(Window.GetWindow(this)) is not {} picture) return;
+                value=picture;
                 image.Source = Decode(value);
                 State();
             }
@@ -434,7 +418,7 @@ public sealed partial class Editor
         return () => value;
     }
 
-    private static BitmapImage? Decode(string? data)
+    internal static BitmapImage? Decode(string? data)
     {
         if (string.IsNullOrWhiteSpace(data) || data.Length > 24_000_000) return null;
         try

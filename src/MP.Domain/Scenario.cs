@@ -14,7 +14,10 @@ public sealed record RuleSet(
     int MovingBonus = 10, int LargeGroup = 37, int Conditions = 0,
     Radio Radio = Radio.Everyone, Gear[]? Catalogue = null, SupportProfile[]? Support = null,
     District[]? Districts = null, int ServiceSeconds = 15, int ReportSeconds = 0,
-    int Weather = 0, int Light = 0, int WoundPenalty = 15, bool Collect = false);
+    int Weather = 0, int Light = 0, int WoundPenalty = 15, bool Collect = false,
+    // Условные тестовые настройки игры. Числа задаёт ведущий в редакторе правил.
+    int VisibleBonus = 12, int WatchBonus = 6, int WatchSeconds = 60,
+    int OnBoardInjuryChance = 20);
 
 public enum Radio { Everyone, Officers }
 public enum Kind { Person, Vehicle }
@@ -61,7 +64,7 @@ public sealed record Objective(
 
 public enum Service { None, Medic, Evacuation, Repair, Recovery, Engineer, Supply }
 public sealed record Gear(string Id, string AmmoType, int Chance, int Power, int Spread = 0,
-    int Protection = 0, int AirDefense = 0, string? Picture = null);
+    int Protection = 0, int AirDefense = 0, string? Picture = null, int ObservationBonus = 0);
 public sealed record SupportProfile(string Id, int IntervalSeconds, int Accuracy, int Power,
     int Spread = 0, int BuildingDamage = 0);
 public sealed record Barrage(string Id, string Side, string Point, string Profile, int Count,
